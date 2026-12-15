@@ -21,51 +21,28 @@ Scratch gives you three kinds of tracks in one window. Start with a backing trac
 
 ## Screenshots
 
-### Main window
-
-![Scratch main window with a drum track](assets/screenshots/scratch-main-window.png)
-
-### Synth
-
-![Scratch synth panel and keyboard](assets/screenshots/scratch-synth-panel.png)
-
-### Drum pattern editor
-
-![Scratch drum pattern editor](assets/screenshots/scratch-drum-panel.png)
-
-### Drum roll
-
-![Scratch drum roll note editor](assets/screenshots/scratch-drum-roll.png)
-
-### Auto Tune
-
-![Scratch Auto Tune settings](assets/screenshots/scratch-auto-tune.png)
-
-### Audio settings
-
-![Scratch audio device and appearance settings](assets/screenshots/scratch-settings.png)
-
-### Export
-
-![Scratch export dialog for WAV and MP3](assets/screenshots/scratch-export.png)
-
-### Save a project
-
-![Scratch save project dialog](assets/screenshots/scratch-save-project.png)
-
-### Save a synth sound
-
-![Scratch save synth sound dialog](assets/screenshots/scratch-save-sound.png)
-
-### Import audio
-
-![Scratch import audio dialog](assets/screenshots/scratch-import-audio.png)
-
-### Add a track
-
-| Light appearance | Dark appearance |
-| --- | --- |
-| ![Add Track dialog in light appearance](assets/screenshots/scratch-add-track-light.png) | ![Add Track dialog in dark appearance](assets/screenshots/scratch-add-track-dark.png) |
+<table>
+  <tr>
+    <td align="center"><a href="assets/screenshots/scratch-main-window.png"><img src="assets/screenshots/scratch-main-window.png" width="220" alt="Scratch main window with a drum track"><br><b>Main window</b></a></td>
+    <td align="center"><a href="assets/screenshots/scratch-synth-panel.png"><img src="assets/screenshots/scratch-synth-panel.png" width="220" alt="Scratch synth panel and keyboard"><br><b>Synth</b></a></td>
+    <td align="center"><a href="assets/screenshots/scratch-drum-panel.png"><img src="assets/screenshots/scratch-drum-panel.png" width="220" alt="Scratch drum pattern editor"><br><b>Drum pattern</b></a></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/screenshots/scratch-drum-roll.png"><img src="assets/screenshots/scratch-drum-roll.png" width="220" alt="Scratch drum roll note editor"><br><b>Drum roll</b></a></td>
+    <td align="center"><a href="assets/screenshots/scratch-auto-tune.png"><img src="assets/screenshots/scratch-auto-tune.png" width="220" alt="Scratch Auto Tune settings"><br><b>Auto Tune</b></a></td>
+    <td align="center"><a href="assets/screenshots/scratch-settings.png"><img src="assets/screenshots/scratch-settings.png" width="220" alt="Scratch audio device and appearance settings"><br><b>Settings</b></a></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/screenshots/scratch-export.png"><img src="assets/screenshots/scratch-export.png" width="220" alt="Scratch export dialog for WAV and MP3"><br><b>Export</b></a></td>
+    <td align="center"><a href="assets/screenshots/scratch-save-project.png"><img src="assets/screenshots/scratch-save-project.png" width="220" alt="Scratch save project dialog"><br><b>Save project</b></a></td>
+    <td align="center"><a href="assets/screenshots/scratch-save-sound.png"><img src="assets/screenshots/scratch-save-sound.png" width="220" alt="Scratch save synth sound dialog"><br><b>Save synth sound</b></a></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="assets/screenshots/scratch-import-audio.png"><img src="assets/screenshots/scratch-import-audio.png" width="220" alt="Scratch import audio dialog"><br><b>Import audio</b></a></td>
+    <td align="center"><a href="assets/screenshots/scratch-add-track-light.png"><img src="assets/screenshots/scratch-add-track-light.png" width="220" alt="Add Track dialog in light appearance"><br><b>Add track · light</b></a></td>
+    <td align="center"><a href="assets/screenshots/scratch-add-track-dark.png"><img src="assets/screenshots/scratch-add-track-dark.png" width="220" alt="Add Track dialog in dark appearance"><br><b>Add track · dark</b></a></td>
+  </tr>
+</table>
 
 ## Get Scratch
 
