@@ -10,6 +10,12 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/dev-howl/Scratch/releases/download/v1.0/Scratch-1.0.dmg">
+    <img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-334155?style=for-the-badge&amp;logo=apple">
+  </a>
+</p>
+
+<p align="center">
   <a href="#get-scratch">Get Scratch</a> ·
   <a href="#record-over-a-backing-track">First take</a> ·
   <a href="#edit-notes">Note editing</a> ·
@@ -33,7 +39,7 @@ Scratch gives you three kinds of tracks in one window. Start with a backing trac
 
 **Requires macOS 15 or later on an Apple Silicon Mac (M1 or newer).**
 
-Download **[Scratch-1.0.dmg from the v1.0 release](https://github.com/dev-howl/Scratch/releases/download/v1.0/Scratch-1.0.dmg)**. Open the disk image, then drag **Scratch** into **Applications**. Allow microphone access when you want to record or monitor audio.
+Open the downloaded disk image, then drag **Scratch** into **Applications**. Allow microphone access when you want to record or monitor audio.
 
 The app is locally signed and has not been notarized by Apple. macOS may block it on first launch and require you to approve opening it in System Settings.
 
