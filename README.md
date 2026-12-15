@@ -41,6 +41,26 @@ Scratch gives you three kinds of tracks in one window. Start with a backing trac
 
 ![Scratch Auto Tune settings](assets/screenshots/scratch-auto-tune.png)
 
+### Audio settings
+
+![Scratch audio device and appearance settings](assets/screenshots/scratch-settings.png)
+
+### Export
+
+![Scratch export dialog for WAV and MP3](assets/screenshots/scratch-export.png)
+
+### Save a project
+
+![Scratch save project dialog](assets/screenshots/scratch-save-project.png)
+
+### Save a synth sound
+
+![Scratch save synth sound dialog](assets/screenshots/scratch-save-sound.png)
+
+### Import audio
+
+![Scratch import audio dialog](assets/screenshots/scratch-import-audio.png)
+
 ## Get Scratch
 
 **Requires macOS 15 or later on an Apple Silicon Mac (M1 or newer).**
