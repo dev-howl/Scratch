@@ -19,6 +19,28 @@
 
 Scratch gives you three kinds of tracks in one window. Start with a backing track from Finder or play a part on your Mac keyboard. When you're ready to keep working in Logic Pro, Ableton Live, or another DAW, export the individual tracks and line them up at the start of the session.
 
+## Screenshots
+
+### Main window
+
+![Scratch main window with a drum track](assets/screenshots/scratch-main-window.png)
+
+### Synth
+
+![Scratch synth panel and keyboard](assets/screenshots/scratch-synth-panel.png)
+
+### Drum pattern editor
+
+![Scratch drum pattern editor](assets/screenshots/scratch-drum-panel.png)
+
+### Drum roll
+
+![Scratch drum roll note editor](assets/screenshots/scratch-drum-roll.png)
+
+### Auto Tune
+
+![Scratch Auto Tune settings](assets/screenshots/scratch-auto-tune.png)
+
 ## Get Scratch
 
 **Requires macOS 15 or later on an Apple Silicon Mac (M1 or newer).**
