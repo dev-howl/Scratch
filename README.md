@@ -61,6 +61,12 @@ Scratch gives you three kinds of tracks in one window. Start with a backing trac
 
 ![Scratch import audio dialog](assets/screenshots/scratch-import-audio.png)
 
+### Add a track
+
+| Light appearance | Dark appearance |
+| --- | --- |
+| ![Add Track dialog in light appearance](assets/screenshots/scratch-add-track-light.png) | ![Add Track dialog in dark appearance](assets/screenshots/scratch-add-track-dark.png) |
+
 ## Get Scratch
 
 **Requires macOS 15 or later on an Apple Silicon Mac (M1 or newer).**
