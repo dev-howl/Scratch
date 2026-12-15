@@ -25,16 +25,6 @@
 
 Scratch gives you three kinds of tracks in one window. Start with a backing track from Finder or play a part on your Mac keyboard. When you're ready to keep working in Logic Pro, Ableton Live, or another DAW, export the individual tracks and line them up at the start of the session.
 
-## Screenshots
-
-<p align="center">
-  <a href="https://dev-howl.github.io/Howl.Dev/#scratch">
-    <img src="assets/screenshots/scratch-main-window.png" width="760" alt="Scratch multitrack recorder with a drum track">
-  </a>
-</p>
-
-<p align="center"><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><strong>Browse the Scratch screenshots and project details on Howl.Dev →</strong></a></p>
-
 ## Get Scratch
 
 **Requires macOS 15 or later on an Apple Silicon Mac (M1 or newer).**
@@ -128,3 +118,18 @@ The app is written to `build/Build/Products/Release/Scratch.app`. The [GitHub Ac
 ---
 
 Made by **howldev**.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-main-window.png" width="100%" alt="Scratch multitrack recorder main window"></a></td>
+    <td><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-synth-panel.png" width="100%" alt="Scratch synth panel"></a></td>
+    <td><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-drum-panel.png" width="100%" alt="Scratch drum machine panel"></a></td>
+    <td><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-drum-roll.png" width="100%" alt="Scratch drum note roll editor"></a></td>
+    <td><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-auto-tune.png" width="100%" alt="Scratch pitch correction settings"></a></td>
+    <td><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-settings.png" width="100%" alt="Scratch application settings"></a></td>
+  </tr>
+</table>
+
+<p align="center"><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><strong>Browse the Scratch screenshots and project details on Howl.Dev →</strong></a></p>
