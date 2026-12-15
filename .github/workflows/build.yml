@@ -1,0 +1,51 @@
+name: Build Scratch
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test --package-path Scratch-macOS/Packages/ScratchCore
+      - run: xcodebuild -project Scratch-macOS/Scratch.xcodeproj -scheme Scratch -configuration Release -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- build
+      - name: Create DMG
+        id: dmg
+        run: |
+          APP_PATH="build/Build/Products/Release/Scratch.app"
+          test -f "$APP_PATH/Contents/Resources/AppIcon.icns"
+          STAGING="build/dmg"
+          mkdir -p "$STAGING"
+          ditto "$APP_PATH" "$STAGING/Scratch.app"
+          ln -s /Applications "$STAGING/Applications"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="development"
+          fi
+          DMG="Scratch-${VERSION}.dmg"
+          hdiutil create -volname Scratch -srcfolder "$STAGING" -ov -format UDZO "$DMG"
+          echo "path=$DMG" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Scratch-macOS-DMG
+          path: ${{ steps.dmg.outputs.path }}
+          if-no-files-found: error
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${{ steps.dmg.outputs.path }}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${{ steps.dmg.outputs.path }}" \
+              --title "Scratch $GITHUB_REF_NAME" \
+              --generate-notes \
+              --verify-tag
+          fi
