@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/dev-howl/Scratch/releases/download/v1.0/Scratch-1.0.dmg">
-    <img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-334155?style=for-the-badge&amp;logo=apple">
+  <a href="https://github.com/dev-howl/Scratch/releases/download/v1.0/Scratch-1.0-Universal.dmg">
+    <img alt="Download for macOS (Universal)" src="https://img.shields.io/badge/Download-macOS%20Universal-334155?style=for-the-badge&amp;logo=apple">
   </a>
 </p>
 
@@ -34,7 +34,7 @@ Scratch gives you three kinds of tracks in one window. Start with a backing trac
 
 ## Get Scratch
 
-**Requires macOS 15 or later on an Apple Silicon Mac (M1 or newer).**
+**Requires macOS 15 or later.** The Universal DMG runs natively on Intel and Apple silicon Macs.
 
 Open the downloaded disk image, then drag **Scratch** into **Applications**. Allow microphone access when you want to record or monitor audio.
 
@@ -102,9 +102,11 @@ All stems start at **00:00.0**. For sample-accurate alignment, use WAV and place
 
 ## Build from source
 
-Use **Xcode 16 or newer** on an Apple Silicon Mac. Open [Scratch.xcodeproj](Scratch-macOS/Scratch.xcodeproj), select the **Scratch** scheme and **My Mac**, then press **⌘R**.
+Use **Xcode 16 or newer** on a Mac. Open [Scratch.xcodeproj](Scratch-macOS/Scratch.xcodeproj), select the **Scratch** scheme and **My Mac**, then press **⌘R**.
 
-To run the tests and make a release build from the repository root, use
+The checked-in MP3 libraries target Apple silicon. For a universal release with MP3 export on both architectures, use the [build workflow](.github/workflows/build.yml), which compiles LAME 4.1 from source.
+
+To test and build locally for Apple silicon, run
 
 ```sh
 swift test --package-path Scratch-macOS/Packages/ScratchCore
