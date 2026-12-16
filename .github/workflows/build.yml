@@ -8,23 +8,6 @@ on:
 permissions:
   contents: write
 jobs:
-  publish-universal-v1:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish verified Scratch 1.0 Universal disk image'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Verify and attach the locally tested DMG to v1.0
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          file=Scratch-1.0-Universal.dmg
-          for sha in 89978110009d4d116c667e7e5c0a465f10591f93 5957d03246c0a98e1d7e2ed3c7418a810c26cc78 5001336f3fd921f959891fdaeba6e84992045955 bf137d7eac3c00209fff7a9881af03b67c9cc1bd e28a285c2944e7b9aef05a10b27389092da09e31 66bc76cdfeabd828021489754aefe891f652c6c8 dbed8f312b9618fa82aaa7b5f2a45e45afea4128 0d7cf2ba74f89f39b6d759d07647d487d0a57626 1fa6706066f305a225f853651fc41d161e3a4cf5 99922c9b9a98ced1e72fd22a34a7bd21608c3b06 51d8e89dc0cbe68fe7397a090a467d2089b0b8eb a23499485a1b5b829cb987e0cb5bbb09a96bcb02 300e1d6201cbc8d41ced0c3802622e55059ecd79; do
-            gh api "repos/$GITHUB_REPOSITORY/git/blobs/$sha" --jq .content | base64 -d >> "$file"
-          done
-          echo "0bfc05126708aaafd6771e50a1ca18a53ff54347443df7c7059d332cf735df50  $file" | sha256sum -c -
-          gh release upload v1.0 "$file" --repo "$GITHUB_REPOSITORY"
-          gh release download v1.0 --repo "$GITHUB_REPOSITORY" -p "$file" -D verify
-          cmp "$file" "verify/$file"
   mac:
     runs-on: macos-15
     steps:
