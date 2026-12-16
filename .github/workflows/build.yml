@@ -13,12 +13,38 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: swift test --package-path Scratch-macOS/Packages/ScratchCore
-      - run: xcodebuild -project Scratch-macOS/Scratch.xcodeproj -scheme Scratch -configuration Release -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- build
+      - name: Build universal LAME from verified source
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 3 https://downloads.sourceforge.net/project/lame/lame/4.1/lame-4.1.tar.gz -o "$RUNNER_TEMP/lame.tar.gz"
+          echo "9e429838b6f7d222c1c8b13aba22adf51a3dbb5e85ef835a1a9dc3d17967bb11  $RUNNER_TEMP/lame.tar.gz" | shasum -a 256 -c -
+          for arch in arm64 x86_64; do
+            mkdir "$RUNNER_TEMP/$arch"
+            (
+              cd "$RUNNER_TEMP/$arch"
+              tar xzf ../lame.tar.gz --strip-components=1
+              export MACOSX_DEPLOYMENT_TARGET=15.0
+              CC="clang -arch $arch" ./configure --host="$arch-apple-darwin" --disable-frontend --disable-static --disable-asm --disable-dependency-tracking
+              make -j3
+              cp libmp3lame/.libs/libmp3lame.0.dylib ../"$arch.dylib"
+            )
+          done
+          lib=Scratch-macOS/Codecs/libmp3lame.0.dylib
+          lipo -create "$RUNNER_TEMP"/{arm64,x86_64}.dylib -output "$lib"
+          install_name_tool -id @rpath/libmp3lame.0.dylib "$lib"
+          codesign -fs - "$lib"
+      - run: xcodebuild -project Scratch-macOS/Scratch.xcodeproj -scheme Scratch -configuration Release -derivedDataPath build -destination 'generic/platform=macOS' ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO CODE_SIGN_IDENTITY=- build
       - name: Create DMG
         id: dmg
         run: |
           APP_PATH="build/Build/Products/Release/Scratch.app"
           test -f "$APP_PATH/Contents/Resources/AppIcon.icns"
+          rm -f "$APP_PATH/Contents/Frameworks/libmpg123.0.dylib"
+          for binary in "$APP_PATH/Contents/MacOS/Scratch" "$APP_PATH"/Contents/Frameworks/*.dylib; do
+            lipo "$binary" -verify_arch arm64 x86_64
+          done
+          codesign -fs - --entitlements Scratch-macOS/Scratch.entitlements "$APP_PATH"
+          codesign --verify --deep --strict "$APP_PATH"
           STAGING="build/dmg"
           mkdir -p "$STAGING"
           ditto "$APP_PATH" "$STAGING/Scratch.app"
@@ -28,8 +54,9 @@ jobs:
           else
             VERSION="development"
           fi
-          DMG="Scratch-${VERSION}.dmg"
+          DMG="Scratch-${VERSION}-Universal.dmg"
           hdiutil create -volname Scratch -srcfolder "$STAGING" -ov -format UDZO "$DMG"
+          hdiutil verify "$DMG"
           echo "path=$DMG" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
