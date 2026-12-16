@@ -28,7 +28,7 @@ Scratch gives you three kinds of tracks in one window. Start with a backing trac
 <table>
   <tr>
     <td width="50%" align="center" valign="middle"><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-main-window.png" width="100%" alt="Scratch main window in light appearance with a drum track and transport controls"></a></td>
-    <td width="50%" align="center" valign="middle"><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-main-window-dark.png" width="100%" alt="Scratch main window in dark appearance with drum and audio tracks"></a></td>
+    <td width="50%" align="center" valign="middle"><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/dashboard-dark-frame.svg" width="100%" alt="Scratch main window in dark appearance with drum and audio tracks"></a></td>
   </tr>
 </table>
 
