@@ -27,8 +27,8 @@ Scratch gives you three kinds of tracks in one window. Start with a backing trac
 
 <table>
   <tr>
-    <td><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-main-window.png" width="100%" alt="Scratch main window in light appearance with a drum track and transport controls"></a></td>
-    <td><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-main-window-dark.png" width="100%" alt="Scratch main window in dark appearance with drum and audio tracks"></a></td>
+    <td width="50%" align="center" valign="middle"><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-main-window.png" width="100%" alt="Scratch main window in light appearance with a drum track and transport controls"></a></td>
+    <td width="50%" align="center" valign="middle"><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-main-window-dark.png" width="100%" alt="Scratch main window in dark appearance with drum and audio tracks"></a></td>
   </tr>
 </table>
 
@@ -122,29 +122,31 @@ The app is written to `build/Build/Products/Release/Scratch.app`. The [GitHub Ac
 - [ScratchCore](Scratch-macOS/Packages/ScratchCore) contains the instruments, timing, pitch correction, file formats, and tests.
 - [Audio library notices](Scratch-macOS/Scratch/AudioLicenses.txt) cover the bundled LAME and mpg123 libraries.
 
----
-
-Made by **howldev**.
-
 ## More screenshots
 
 <table>
   <tr>
-    <td><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-synth-panel.png" width="100%" alt="Scratch synth panel"></a></td>
-    <td><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-drum-panel.png" width="100%" alt="Scratch drum machine panel"></a></td>
-    <td><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-drum-roll.png" width="100%" alt="Scratch drum note roll editor"></a></td>
-    <td><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-auto-tune.png" width="100%" alt="Scratch pitch correction settings"></a></td>
-    <td><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-settings.png" width="100%" alt="Scratch application settings"></a></td>
-    <td><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-import-audio.png" width="100%" alt="Scratch import audio dialog"></a></td>
+    <td width="25%" align="center" valign="middle"><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-synth-panel.png" width="100%" alt="Scratch synth panel"></a></td>
+    <td width="25%" align="center" valign="middle"><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-drum-panel.png" width="100%" alt="Scratch drum machine panel"></a></td>
+    <td width="25%" align="center" valign="middle"><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-drum-roll.png" width="100%" alt="Scratch drum note roll editor"></a></td>
+    <td width="25%" align="center" valign="middle"><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-auto-tune.png" width="100%" alt="Scratch pitch correction settings"></a></td>
   </tr>
   <tr>
-    <td><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-export.png" width="100%" alt="Scratch audio export dialog"></a></td>
-    <td><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-save-project.png" width="100%" alt="Scratch save project dialog"></a></td>
-    <td><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-save-sound.png" width="100%" alt="Scratch save sound dialog"></a></td>
-    <td><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-add-track-light.png" width="100%" alt="Scratch add track dialog in light appearance"></a></td>
-    <td><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-add-track-dark.png" width="100%" alt="Scratch add track dialog in dark appearance"></a></td>
-    <td><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-synth-panel-dark.png" width="100%" alt="Scratch synth panel in dark appearance"></a></td>
+    <td width="25%" align="center" valign="middle"><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-settings.png" width="100%" alt="Scratch application settings"></a></td>
+    <td width="25%" align="center" valign="middle"><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-import-audio.png" width="100%" alt="Scratch import audio dialog"></a></td>
+    <td width="25%" align="center" valign="middle"><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-export.png" width="100%" alt="Scratch audio export dialog"></a></td>
+    <td width="25%" align="center" valign="middle"><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-save-project.png" width="100%" alt="Scratch save project dialog"></a></td>
+  </tr>
+  <tr>
+    <td width="25%" align="center" valign="middle"><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-save-sound.png" width="100%" alt="Scratch save sound dialog"></a></td>
+    <td width="25%" align="center" valign="middle"><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-add-track-light.png" width="100%" alt="Scratch add track dialog in light appearance"></a></td>
+    <td width="25%" align="center" valign="middle"><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-add-track-dark.png" width="100%" alt="Scratch add track dialog in dark appearance"></a></td>
+    <td width="25%" align="center" valign="middle"><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><img src="assets/screenshots/scratch-synth-panel-dark.png" width="100%" alt="Scratch synth panel in dark appearance"></a></td>
   </tr>
 </table>
 
 <p align="center"><a href="https://dev-howl.github.io/Howl.Dev/#scratch"><strong>Browse the Scratch screenshots and project details on Howl.Dev →</strong></a></p>
+
+---
+
+Made by **howldev**.
