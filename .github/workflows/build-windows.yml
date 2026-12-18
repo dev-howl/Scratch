@@ -1,0 +1,28 @@
+name: Scratch Windows preview
+on:
+  push:
+    branches: [windows-port]
+    paths:
+      - 'Scratch-Windows/**'
+      - '.github/workflows/build-windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure Visual Studio x64
+        run: cmake -S Scratch-Windows -B build-windows -A x64
+      - name: Build
+        run: cmake --build build-windows --config Release --parallel 2
+      - name: Run core tests
+        run: ctest --test-dir build-windows -C Release --output-on-failure
+      - name: Stage portable executable
+        run: cmake --install build-windows --config Release --prefix dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Scratch-Windows-x64-preview
+          path: dist/
+          if-no-files-found: error
