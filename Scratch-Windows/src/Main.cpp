@@ -544,41 +544,210 @@ class MainView : public Component,private Timer,public FileDragAndDropTarget {
         std::vector<float> mono(size_t(buffer.getNumSamples()));for(int i=0;i<buffer.getNumSamples();++i)mono[size_t(i)]=buffer.getNumChannels()==2?.5f*(buffer.getSample(0,i)+buffer.getSample(1,i)):buffer.getSample(0,i);
         Track t;t.name=f.getFileNameWithoutExtension();t.audio=resample(mono,reader->sampleRate);t.colour=int(engine.session.tracks.size()%4);checkpoint();{const ScopedLock g(engine.lock);engine.session.tracks.push_back(std::move(t));engine.armed=int(engine.session.tracks.size())-1;}rebuild();msg("Imported "+f.getFileName());
     }
-    bool writeWave(File f,const Session& s,int stem,size_t length){
-        TemporaryFile tmp(f);auto out=tmp.getFile().createOutputStream();if(!out||!out->openedOk())return false;
-        out->write("RIFF",4);out->writeInt(int(36+length*6));out->write("WAVEfmt ",8);out->writeInt(16);out->writeShort(1);out->writeShort(2);out->writeInt(48000);out->writeInt(288000);out->writeShort(6);out->writeShort(24);out->write("data",4);out->writeInt(int(length*6));
-        std::vector<std::pair<float,float>> gains;for(auto& t:s.tracks)gains.push_back(scratch::pan(t.pan));
-        for(size_t base=0;base<length;base+=4096){MemoryBlock block(std::min(size_t(4096),length-base)*6);auto* bytes=static_cast<uint8_t*>(block.getData());for(size_t i=base;i<std::min(base+4096,length);++i){float l=0,r=0;for(size_t j=0;j<s.tracks.size();++j){auto& t=s.tracks[j];if(t.mute||(stem>=0&&int(j)!=stem)||i>=t.audio.size())continue;auto v=(t.tuned&&!t.wet.empty()?t.wet[i]:t.audio[i])*t.volume;l+=v*gains[j].first;r+=v*gains[j].second;}for(float x:{l,r}){int32_t q=int32_t(std::round(std::clamp(x,-1.f,1.f)*8388607));*bytes++=uint8_t(q);*bytes++=uint8_t(q>>8);*bytes++=uint8_t(q>>16);}}out->write(block.getData(),block.getSize());}
-        out->flush();bool ok=out->getStatus().wasOk();out.reset();return ok&&tmp.overwriteTargetFileWithTemporary();
+    static bool stereoMix(const Session& s){
+        for(auto& t:s.tracks)if(!t.mute&&!t.audio.empty()&&std::abs(t.pan)>.001f)return true;
+        return false;
     }
-    bool writeMix(File f,const Session& s,int stem,size_t length){
-        if(f.hasFileExtension("wav"))return writeWave(f,s,stem,length);
-        std::unique_ptr<lame_global_flags,decltype(&lame_close)> encoder(lame_init(),lame_close);
-        auto* enc=encoder.get();if(!enc)return false;
-        lame_set_num_channels(enc,2);lame_set_in_samplerate(enc,48000);lame_set_out_samplerate(enc,48000);
-        lame_set_VBR(enc,vbr_off);lame_set_brate(enc,320);lame_set_bWriteVbrTag(enc,0);
-        id3tag_init(enc);id3tag_add_v2(enc);id3tag_set_fieldvalue(enc,("TBPM="+String(s.bpm)).toRawUTF8());
-        if(lame_init_params(enc)<0)return false;
-        TemporaryFile tmp(f);auto out=tmp.getFile().createOutputStream();if(!out||!out->openedOk())return false;
-        std::array<float,4096> left{},right{};std::array<unsigned char,16384> bytes{};
-        for(size_t base=0;base<length;base+=4096){
-            left.fill(0);right.fill(0);int frames=int(std::min(size_t(4096),length-base));
-            for(size_t j=0;j<s.tracks.size();++j){
-                auto& t=s.tracks[j];if(t.mute||(stem>=0&&int(j)!=stem))continue;
-                auto& data=t.tuned&&!t.wet.empty()?t.wet:t.audio;auto gains=scratch::pan(t.pan);
-                for(size_t i=0;i<size_t(frames)&&base+i<data.size();++i){float v=data[base+i]*t.volume;left[i]+=v*gains.first;right[i]+=v*gains.second;}
+    static void tempoChunks(OutputStream& out,const Session& s,size_t frames){
+        if(s.bpm<1||s.bpm>999)return;
+        out.write("acid",4);out.writeInt(24);out.writeInt(0);out.writeShort(0);out.writeShort(short(-32768));out.writeInt(0);
+        out.writeInt(std::max(1,roundToInt(double(frames)*s.bpm/(60.*rate))));
+        out.writeShort(4);out.writeShort(s.beats==3?3:4);out.writeFloat(float(s.bpm));
+        String digits(s.bpm);int n=digits.length();
+        out.write("id3 ",4);out.writeInt(21+n);out.write("ID3",3);out.writeByte(3);
+        out.writeInt(0);out.writeByte(0);out.writeByte(char(11+n));out.write("TBPM",4);
+        out.writeIntBigEndian(1+n);out.writeShort(0);out.writeByte(0);out.write(digits.toRawUTF8(),size_t(n));
+        if((21+n)%2)out.writeByte(0);
+    }
+    static bool writeMix(File f,const Session& s,int stem,size_t length){
+        const bool stereo=stem<0&&stereoMix(s);
+        int channels=stereo?2:1;
+        if(!length||length>(0xffffffffull-256)/(3*channels))return false;
+        std::vector<float> left(length),right(stereo?length:0);
+        for(size_t j=0;j<s.tracks.size();j++){
+            auto& t=s.tracks[j];if(stem>=0?int(j)!=stem:t.mute)continue;
+            auto& data=t.tuned&&!t.wet.empty()?t.wet:t.audio;auto gains=scratch::pan(t.pan);
+            for(size_t i=0;i<std::min(length,data.size());i++){
+                float value=data[i]*std::clamp(t.volume,0.f,1.f);
+                if(stereo){left[i]+=value*gains.first;right[i]+=value*gains.second;}else left[i]+=value;
             }
-            int n=lame_encode_buffer_ieee_float(enc,left.data(),right.data(),frames,bytes.data(),int(bytes.size()));
-            if(n<0||!out->write(bytes.data(),size_t(n)))return false;
         }
-        int tail=lame_encode_flush(enc,bytes.data(),int(bytes.size()));if(tail<0||!out->write(bytes.data(),size_t(tail)))return false;
+        if(stem<0){
+            std::vector<float> gain(length);float next=1;
+            for(size_t i=length;i-->0;){
+                float peak=std::max(std::abs(left[i]),stereo?std::abs(right[i]):0.f);
+                gain[i]=next=std::min(next+1.f/192,peak>.98f?.98f/peak:1.f);
+            }
+            float previous=1;
+            for(size_t i=0;i<length;i++){
+                previous=std::min(previous+1.f/2880,gain[i]);
+                left[i]*=previous;if(stereo)right[i]*=previous;
+            }
+        }
+        TemporaryFile tmp(f);auto out=tmp.getFile().createOutputStream();if(!out||!out->openedOk())return false;
+        if(f.hasFileExtension("wav")){
+            out->write("RIFF",4);out->writeInt(0);out->write("WAVEfmt ",8);out->writeInt(16);out->writeShort(1);
+            out->writeShort(short(channels));out->writeInt(48000);out->writeInt(144000*channels);
+            out->writeShort(short(3*channels));out->writeShort(24);out->write("data",4);out->writeInt(int(length*3*channels));
+            auto sample24=[&](float x){
+                int32_t q=int32_t(std::round(std::clamp(x,-1.f,1.f)*8388607));
+                out->writeByte(char(q));out->writeByte(char(q>>8));out->writeByte(char(q>>16));
+            };
+            for(size_t i=0;i<length;i++){sample24(left[i]);if(stereo)sample24(right[i]);}
+            if(out->getPosition()%2)out->writeByte(0);
+            tempoChunks(*out,s,length);auto end=out->getPosition();
+            if(!out->setPosition(4)||!out->writeInt(int(end-8))||!out->setPosition(end))return false;
+        }else{
+            std::unique_ptr<lame_global_flags,decltype(&lame_close)> encoder(lame_init(),lame_close);
+            auto* enc=encoder.get();if(!enc)return false;
+            lame_set_num_channels(enc,channels);if(!stereo)lame_set_mode(enc,MONO);
+            lame_set_in_samplerate(enc,48000);lame_set_out_samplerate(enc,48000);
+            lame_set_VBR(enc,vbr_off);lame_set_brate(enc,320);lame_set_bWriteVbrTag(enc,0);
+            id3tag_init(enc);id3tag_add_v2(enc);id3tag_set_fieldvalue(enc,("TBPM="+String(s.bpm)).toRawUTF8());
+            if(lame_init_params(enc)<0)return false;
+            std::array<unsigned char,16384> bytes{};
+            for(size_t base=0;base<length;base+=4096){
+                int frames=int(std::min(size_t(4096),length-base));
+                int n=lame_encode_buffer_ieee_float(enc,left.data()+base,(stereo?right:left).data()+base,frames,bytes.data(),int(bytes.size()));
+                if(n<0||!out->write(bytes.data(),size_t(n)))return false;
+            }
+            int tail=lame_encode_flush(enc,bytes.data(),int(bytes.size()));if(tail<0||!out->write(bytes.data(),size_t(tail)))return false;
+        }
         out->flush();bool ok=out->getStatus().wasOk();out.reset();return ok&&tmp.overwriteTargetFileWithTemporary();
     }
-    void exportAudio(){
-        PopupMenu m;m.addItem(1,"WAV  /  24-bit");m.addItem(2,"MP3  /  320 kbps");
-        m.showMenuAsync(PopupMenu::Options().withTargetComponent(&exportBtn),[s=Component::SafePointer<MainView>(this)](int id){if(s&&id)s->exportFormat(id==1?".wav":".mp3");});
-    }
-    void exportFormat(String ext){if(!editingAllowed())return;auto n=engine.length();if(!n){msg("No audio to export");return;}pick("Choose export folder","*",FileBrowserComponent::openMode|FileBrowserComponent::canSelectDirectories,[this,ext](File dir){if(!editingAllowed())return;auto n=engine.length();if(!n)return;auto s=engine.session;auto folder=dir.getNonexistentChildFile(File::createLegalFileName(s.name)+" - Stems","",false);if(!folder.createDirectory().wasOk()){msg("Could not create export directory");return;}bool ok=writeMix(folder.getChildFile("Mix"+ext),s,-1,n);for(size_t i=0;i<s.tracks.size();++i)if(!s.tracks[i].mute&&!s.tracks[i].audio.empty())ok=writeMix(folder.getChildFile(String(int(i+1))+" - "+File::createLegalFileName(s.tracks[i].name)+ext),s,int(i),n)&&ok;msg(ok?"Exported mix and stems to "+folder.getFileName():"Some exports failed");});}
+    class ExportPanel final:public Component {
+        MainView& view;
+        struct Item {int track;String file,chip;bool skip;};
+        std::vector<Item> items;
+        bool one=false,compressed=false,busy=false;
+        size_t frames=0;
+        String statusText;
+        Rectangle<int> card;
+        struct Rows:Component {
+            ExportPanel& panel;
+            explicit Rows(ExportPanel& p):panel(p){}
+            void paint(Graphics& g)override{panel.drawRows(g);}
+        } rows{*this};
+        Viewport list;
+        void drawRows(Graphics& g){
+            auto p=view.look.palette;int y=0;
+            for(auto& row:items){
+                bool mix=row.track<0;
+                auto fill=mix?p.surface():p.track(view.engine.session.tracks[size_t(row.track)].colour);
+                int w=getComponentWidth();
+                g.setColour(mix?p.track(2):p.surface());g.fillRoundedRectangle(1,float(y+1),float(w-2),42,7);
+                g.setColour(p.ink());g.drawRoundedRectangle(1,float(y+1),float(w-2),42,7,2);
+                g.fillRoundedRectangle(10,float(y+10),43,24,4);g.setColour(p.surface());g.setFont(mono(12));
+                g.drawText(compressed?"MP3":"WAV",10,y+10,43,24,Justification::centred);
+                g.setColour(fill);g.fillRoundedRectangle(float(w-254),float(y+9),123,26,4);
+                g.setColour(p.ink().withAlpha(row.skip?.55f:1.f));g.setFont(mono(13));
+                g.drawText(row.file,62,y,w-322,44,Justification::centredLeft);
+                if(row.skip)g.drawHorizontalLine(y+22,62,float(w-261));
+                g.drawText(row.chip,w-252,y,119,44,Justification::centred);
+                double bytes=compressed?frames*40000./rate:44.+frames*(mix&&stereoMix(view.engine.session)?6:3);
+                String size=bytes<1048576?String(std::max(1,roundToInt(bytes/1024)))+" KB":String(bytes/1048576,1)+" MB";
+                g.drawText(row.skip?String::fromUTF8("MUTED · SKIPPED"):String(compressed?String::fromUTF8("≈ "):String())+size,w-130,y,120,44,Justification::centredRight);
+                y+=53;
+            }
+        }
+        int getComponentWidth()const{return rows.getWidth();}
+        void refresh(){
+            auto& s=view.engine.session;items.clear();frames=0;statusText.clear();
+            String name;bool last=false;
+            for(auto c:s.name){
+                if(c<128&&(CharacterFunctions::isLetterOrDigit(c)||c=='_'||c=='-')){name+=c;last=false;}
+                else if(!last){name+="_";last=true;}
+            }
+            name=name.trimCharactersAtStart("_").trimCharactersAtEnd("_");if(name.isEmpty())name="SCRATCH";
+            auto ext=String(compressed?".mp3":".wav");
+            for(int i=0;i<int(s.tracks.size());i++){
+                auto& t=s.tracks[size_t(i)];if(t.audio.empty()||(one&&target.getSelectedId()!=i+1))continue;
+                bool skip=!one&&t.mute;
+                if(!skip)frames=std::max(frames,t.audio.size());
+                items.push_back({i,name+"_"+String(s.bpm)+"bpm_Layer"+String(i+1)+ext,String(i+1).paddedLeft('0',2)+" "+t.name,skip});
+            }
+            if(!one&&frames)items.push_back({-1,"Full_Mix"+ext,stereoMix(s)?String::fromUTF8("STEREO · PANNED"):String("ALL UNMUTED"),false});
+            full.setToggleState(!one,dontSendNotification);single.setToggleState(one,dontSendNotification);
+            wav.setToggleState(!compressed,dontSendNotification);mp3.setToggleState(compressed,dontSendNotification);
+            target.setVisible(one);enable();resized();rows.repaint();repaint();
+        }
+        void enable(){
+            target.setEnabled(!busy);
+            for(auto* b:{&full,&single,&dismiss})b->setEnabled(!busy);
+            for(auto* b:{&save,&wav,&mp3})b->setEnabled(!busy&&frames>0);
+        }
+        void finish(String message){statusText=message;busy=false;enable();repaint();}
+        void write(File dir){
+            busy=true;enable();statusText=one?"RENDERING TRACK...":"RENDERING STEMS...";repaint();
+            auto task=[session=view.engine.session,plan=items,n=frames,dir]()->String{
+                int count=0;
+                for(auto& row:plan)if(!row.skip){
+                    if(!MainView::writeMix(dir.getChildFile(row.file),session,row.track,n))return "COULD NOT WRITE "+row.file;
+                    count++;
+                }
+                return "SAVED "+String(count)+(count==1?" FILE TO ":" FILES TO ")+dir.getFileName();
+            };
+            if(testFolder!=File{}){finish(task());return;}
+            Component::SafePointer<ExportPanel> safe(this);
+            Thread::launch([safe,task=std::move(task)]{
+                auto message=task();MessageManager::callAsync([safe,message]{if(safe)safe->finish(message);});
+            });
+        }
+        void close(){if(!busy){setVisible(false);view.grabKeyboardFocus();view.repaint();}}
+    public:
+        File testFolder;
+        TextButton full{"FULL SESSION"},single{"SELECTED TRACK"},dismiss{"X"},save{"EXPORT TO FOLDER"},wav{"WAV"},mp3{"MP3"};
+        ComboBox target;
+        explicit ExportPanel(MainView& v):view(v){
+            setWantsKeyboardFocus(true);setFocusContainerType(FocusContainerType::keyboardFocusContainer);
+            for(auto* b:{&full,&single,&dismiss,&save,&wav,&mp3})addAndMakeVisible(b);
+            addAndMakeVisible(list);list.setViewedComponent(&rows,false);list.setScrollBarsShown(true,false);
+            addChildComponent(target);target.setComponentID("selector");target.onChange=[this]{refresh();};
+            full.onClick=[this]{one=false;refresh();};single.onClick=[this]{one=true;refresh();};
+            dismiss.onClick=[this]{close();};wav.onClick=[this]{compressed=false;refresh();};mp3.onClick=[this]{compressed=true;refresh();};
+            save.setComponentID("blue");save.onClick=[this]{
+                if(testFolder!=File{}){write(testFolder);return;}
+                view.pick("Choose export folder","*",FileBrowserComponent::openMode|FileBrowserComponent::canSelectDirectories,[this](File dir){if(isVisible())write(dir);});
+            };
+        }
+        void show(){
+            auto& s=view.engine.session;int preferred=0,best=0;target.clear(dontSendNotification);
+            for(int i=0;i<int(s.tracks.size());i++){
+                auto& t=s.tracks[size_t(i)];if(t.audio.empty())continue;
+                target.addItem(String(i+1).paddedLeft('0',2)+"  "+t.name.toUpperCase(),i+1);
+                int priority=i==view.editor?5:i==view.engine.armed?4:t.solo?3:!t.mute?2:1;
+                if(priority>best){best=priority;preferred=i+1;}
+            }
+            if(!preferred)return;
+            for(auto* b:{&full,&single,&dismiss,&wav,&mp3})b->setColour(TextButton::buttonColourId,view.look.palette.surface());
+            save.setColour(TextButton::buttonColourId,rgb(0x2563eb));
+            target.setSelectedId(preferred,dontSendNotification);one=false;refresh();setVisible(true);toFront(true);
+        }
+        void mouseDown(const MouseEvent& e)override{if(!card.contains(e.getPosition()))close();}
+        bool keyPressed(const KeyPress& k)override{if(k==KeyPress::escapeKey)close();return true;}
+        void resized()override{
+            int h=std::min(640,330+(one?50:0)+int(items.size())*53);
+            card=getLocalBounds().withSizeKeepingCentre(620,h);int x=card.getX()+20,y=card.getY();
+            dismiss.setBounds(x+544,y+9,34,30);full.setBounds(x,y+66,284,42);single.setBounds(x+296,y+66,284,42);
+            target.setBounds(x,y+120,580,39);int start=y+174+(one?50:0);
+            list.setBounds(x,start,580,y+h-151-start);rows.setSize(580-(list.getHeight()<int(items.size())*53?list.getScrollBarThickness():0),int(items.size())*53);
+            save.setBounds(x,y+h-137,302,50);wav.setBounds(x+316,y+h-137,125,47);mp3.setBounds(x+455,y+h-137,125,47);
+        }
+        void paint(Graphics& g)override{
+            auto p=view.look.palette;g.fillAll(p.deck().withAlpha(.8f));g.setColour(p.dark?Colours::black:p.ink());g.fillRoundedRectangle(card.translated(6,6).toFloat(),18);
+            g.setColour(p.background());g.fillRoundedRectangle(card.toFloat(),18);
+            int x=card.getX()+20,y=card.getY(),bottom=card.getBottom();
+            g.setColour(p.ink());for(int i=4;i<44;i+=4)g.drawHorizontalLine(y+i,float(x-11),float(x+591));
+            g.drawRoundedRectangle(card.toFloat().reduced(1.5f),17,3);g.setColour(p.surface());g.fillRoundedRectangle(float(x+230),float(y+7),120,30,7);
+            g.setColour(p.ink());g.drawRoundedRectangle(float(x+230),float(y+7),120,30,7,2);g.setFont(mono(16).withExtraKerningFactor(.11f));g.drawText("EXPORT",x+230,y+7,120,30,Justification::centred);
+            int tenth=roundToInt(frames*10./rate);g.setFont(mono(13).withExtraKerningFactor(.05f));
+            g.drawText(String::fromUTF8("ZERO-ALIGNED · ")+String(compressed?"320 kbps":"24-BIT")+String::fromUTF8(" / 48 kHz · ")+String::formatted("%02d:%02d.%d",tenth/600,tenth/10%60,tenth%10),x,y+120+(one?50:0),580,20,Justification::centredLeft);
+            g.drawText(String(view.engine.session.bpm)+" BPM EMBEDDED",x,y+141+(one?50:0),580,20,Justification::centredLeft);
+            g.drawText(statusText,x,bottom-83,580,18,Justification::centredLeft);
+            g.setFont(Font(FontOptions(13.f)));g.drawFittedText(one?"Exports only this track, even if muted. Includes track volume and applied tuning.":String::fromUTF8("All stems start at 00:00.0. Use WAV for sample-accurate alignment. Tempo matching depends on your DAW’s import settings."),x,bottom-59,580,42,Justification::topLeft,3);
+        }
+    } exports{*this};
+    void exportAudio(){if(editingAllowed()&&engine.length())exports.show();}
     void sync(){tempo.setButtonText(String(engine.session.bpm)+" BPM");project.setText(engine.session.name,dontSendNotification);bpm.setSelectedId(engine.session.bpm,dontSendNotification);metre.setSelectedId(engine.session.beats,dontSendNotification);click.setToggleState(engine.session.click,dontSendNotification);}
     class Lane : public Component {
         MainView& owner;int index;
@@ -866,7 +1035,7 @@ public:
         addAndMakeVisible(wave);wave.addItemList({"SINE","SAW","SQUARE","TRIANGLE"},1);wave.setSelectedId(1);wave.onChange=[this]{if(editor>=0&&engine.session.tracks[size_t(editor)].kind==1){checkpoint();auto& track=engine.session.tracks[size_t(editor)];track.patch.waves[0]=track.wave=wave.getSelectedId()-1;rerender(editor);}};
         addAndMakeVisible(viewport);viewport.setViewedComponent(&laneList,false);viewport.setScrollBarsShown(true,false);
         for(Component* item:std::array<Component*,8>{&settings,&theme,&import,&open,&undo,&click,&bpm,&metre})item->setVisible(false);
-        addChildComponent(choice);addChildComponent(tuning);laneList.addAndMakeVisible(add);sync();colours();setSize(1028,780);if(testing)return;auto err=engine.initialise();msg(err.isEmpty()?"made by howldev":err);startTimerHz(20);
+        addChildComponent(choice);addChildComponent(tuning);addChildComponent(exports);laneList.addAndMakeVisible(add);sync();colours();setSize(1028,780);if(testing)return;auto err=engine.initialise();msg(err.isEmpty()?"made by howldev":err);startTimerHz(20);
     }
     bool clickChecks(const File& dir){
         auto log=dir.getChildFile("checks.txt");
@@ -962,7 +1131,23 @@ public:
         press(tuning.cancel);if(!test(engine.effects[3]!=nullptr&&vocal.tuned,"cancel restores monitor"))return false;
         press(tune);press(tuning.bypass);if(!test(!vocal.tuned&&!engine.effects[3]&&vocal.wet.empty()&&vocal.audio==dry,"bypass restores dry"))return false;
         vocal.monitor=false;
-        for(auto* key:{&tempo,&gear,&exportBtn}){
+        exports.testFolder=dir.getChildFile("click-export");exports.testFolder.createDirectory();
+        engine.session.name="SUNSHINE DEMO";engine.session.bpm=96;engine.armed=3;editor=-1;vocal.mute=true;
+        press(exportBtn);if(!test(exports.isVisible()&&snap("export"),"open full session export"))return false;
+        press(exports.single);press(exports.mp3);
+        if(!test(exports.target.getSelectedId()==4&&exports.mp3.getToggleState()&&snap("selected"),"selected track and MP3"))return false;
+        press(exports.save);
+        auto stem=exports.testFolder.getChildFile("SUNSHINE_DEMO_96bpm_Layer4.mp3");
+        std::unique_ptr<AudioFormatReader> singleFile(formats.createReaderFor(stem));
+        if(!test(singleFile&&singleFile->numChannels==1&&singleFile->lengthInSamples>=47000,"export selected muted mono MP3"))return false;
+        press(exports.wav);press(exports.save);
+        auto monoFile=stem.withFileExtension("wav");std::unique_ptr<AudioFormatReader> monoReader(formats.createReaderFor(monoFile));
+        MemoryBlock data;monoFile.loadFileAsData(data);std::string bytes(static_cast<const char*>(data.getData()),data.getSize());
+        if(!test(monoReader&&monoReader->numChannels==1&&monoReader->lengthInSamples==48000&&bytes.find("acid")!=std::string::npos&&bytes.find("TBPM")!=std::string::npos,"mono WAV with tempo metadata"))return false;
+        monoReader.reset();press(exports.dismiss);vocal.mute=false;press(exportBtn);press(exports.save);
+        if(!test(exports.testFolder.getChildFile("Full_Mix.wav").existsAsFile(),"full session mix"))return false;
+        tap(10,10);if(!test(!exports.isVisible(),"click outside export"))return false;
+        for(auto* key:{&tempo,&gear}){
             press(*key);if(!test(PopupMenu::dismissAllActiveMenus(),"open and dismiss "+key->getButtonText()))return false;
         }
         press(rec);if(!test(!engine.recording&&status.getText().contains("audio settings"),"record without device reports error"))return false;
@@ -1000,7 +1185,8 @@ public:
         if(!check(saveArchive(projectFile,engine.session)&&loadArchive(projectFile,copy)&&copy.tracks.size()==1&&copy.tracks[0].audio==engine.session.tracks.front().audio,"project round trip"))return false;
         auto truncated=dir.getChildFile("truncated.scratch");MemoryBlock raw;projectFile.loadFileAsData(raw);truncated.replaceWithData(raw.getData(),raw.getSize()-1);Session invalid;
         if(!check(!loadArchive(truncated,invalid),"reject incomplete project"))return false;
-        auto wav=dir.getChildFile("mix.wav");if(!check(writeWave(wav,copy,-1,48000),"WAV export"))return false;
+        copy.tracks[0].pan=.4f;
+        auto wav=dir.getChildFile("mix.wav");if(!check(writeMix(wav,copy,-1,48000),"WAV export"))return false;
         std::unique_ptr<AudioFormatReader> reader(formats.createReaderFor(wav));
         if(!check(reader&&reader->numChannels==2&&reader->bitsPerSample==24&&reader->lengthInSamples==48000,"stereo WAV format"))return false;
         auto mp3=dir.getChildFile("mix.mp3");
@@ -1024,7 +1210,7 @@ public:
     }
     ~MainView()override{stopTimer();setLookAndFeel(nullptr);}
     void resized()override{
-        choice.setBounds(getLocalBounds());tuning.setBounds(getLocalBounds());auto r=getLocalBounds();int w=getWidth();r.removeFromTop(164);
+        choice.setBounds(getLocalBounds());tuning.setBounds(getLocalBounds());exports.setBounds(getLocalBounds());auto r=getLocalBounds();int w=getWidth();r.removeFromTop(164);
         closeKey.setBounds(13,4,15,15);minKey.setBounds(34,4,15,15);maxKey.setBounds(55,4,15,15);gear.setBounds(w-33,0,26,25);
         project.setBounds(11,51,std::min(300,w-670),38);clock.setBounds(w-475,49,144,43);tempo.setBounds(w-327,53,83,36);
         save.setBounds(w-216,47,96,48);exportBtn.setBounds(w-110,47,96,48);
@@ -1101,7 +1287,7 @@ public:
         }
     }
     void paintOverChildren(Graphics& g)override{
-        if(tuning.isVisible()||choice.isVisible())return;
+        if(exports.isVisible()||tuning.isVisible()||choice.isVisible())return;
         double pos;{const ScopedLock lock(engine.lock);pos=engine.pos;}
         float x=195+float(std::min(1.,pos/rate/engine.duration())*(laneList.getWidth()-467));
         g.setColour(rgb(0xff4d4d));g.fillRect(x,126.f,2.f,float(std::max(0,std::min(viewport.getBottom(),164+add.getBottom()+20-viewport.getViewPositionY())-126)));
@@ -1114,7 +1300,7 @@ public:
         repaint();auto secs=int(pos);clock.setText(String::formatted("%02d:%02d.%d",secs/60,secs%60,int(pos*10)%10),dontSendNotification);play.setButtonText(playing&&!recording?"PAUSE":"PLAY");rec.setButtonText(recording?"STOP":"REC");if(recording&&full){stop();msg("Capture stopped at limit or device interruption");}for(auto& row:rows)row->repaint();if(editor>=0)repaint(editBounds);
     }
     bool isInterestedInFileDrag(const StringArray&)override{return true;}
-    void filesDropped(const StringArray& paths,int,int)override{if(tuning.isVisible()||choice.isVisible()||paths.isEmpty())return;if(paths.size()==1&&File(paths[0]).hasFileExtension("scratch"))openProject(File(paths[0]));else chooseTrack(paths);}
+    void filesDropped(const StringArray& paths,int,int)override{if(exports.isVisible()||tuning.isVisible()||choice.isVisible()||paths.isEmpty())return;if(paths.size()==1&&File(paths[0]).hasFileExtension("scratch"))openProject(File(paths[0]));else chooseTrack(paths);}
     void releaseKeys(){engine.silenceKeys();downKeys.fill(0);mouseNote=-1;dial=-1;}
     void focusLost(FocusChangeType)override{releaseKeys();}
     bool keyStateChanged(bool down)override{
@@ -1122,6 +1308,7 @@ public:
         return false;
     }
     bool keyPressed(const KeyPress& k)override{
+        if(exports.isVisible())return exports.keyPressed(k);
         if(tuning.isVisible())return tuning.keyPressed(k);
         if(choice.isVisible())return choice.keyPressed(k);
         auto c=k.getTextCharacter();auto ctrl=k.getModifiers().isCommandDown()||k.getModifiers().isCtrlDown();
