@@ -21,8 +21,24 @@ jobs:
         run: ctest --test-dir build-windows -C Release --output-on-failure
       - name: Stage portable executable
         run: cmake --install build-windows --config Release --prefix dist
+      - name: Exercise capture, mixing, files and dashboard rendering
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath "$PWD/dist/Scratch.exe" -ArgumentList '--verify' -WorkingDirectory $PWD -PassThru
+          if (-not $process.WaitForExit(90000)) { $process.Kill(); throw "Test timeout" }
+          Get-Content verification/checks.txt
+          if ($process.ExitCode -ne 0) { throw "App tests failed" }
+          foreach ($theme in 'light','dark') {
+            $png = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD/verification/$theme.png"))
+            for ($offset=0; $offset -lt $png.Length; $offset+=3000) {
+              Write-Output ("SNAP-$theme " + $png.Substring($offset,[Math]::Min(3000,$png.Length-$offset)))
+            }
+          }
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: Scratch-Windows-x64-preview
-          path: dist/
-          if-no-files-found: error
+          name: Windows-validation
+          path: |
+            verification/*.png
+            verification/checks.txt
+          if-no-files-found: warn
