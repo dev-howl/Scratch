@@ -14,9 +14,15 @@ if(SCRATCH_BUILD_APP)
   juce_add_gui_app(Scratch PRODUCT_NAME "Scratch" COMPANY_NAME "Howl Dev"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/../Scratch-macOS/Scratch/Assets.xcassets/AppIcon.appiconset/icon_512x512.png"
     MICROPHONE_PERMISSION_ENABLED TRUE MICROPHONE_PERMISSION_TEXT "Scratch records and monitors your microphone.")
+  find_package(mp3lame CONFIG REQUIRED)
+  target_link_libraries(Scratch PRIVATE mp3lame::mp3lame)
   target_sources(Scratch PRIVATE src/Main.cpp)
   target_compile_definitions(Scratch PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_ASIO=0)
   target_link_libraries(Scratch PRIVATE juce::juce_audio_utils juce::juce_audio_formats juce::juce_gui_extra
     juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+  if(WIN32)
+    install(DIRECTORY "$<TARGET_FILE_DIR:Scratch>/" DESTINATION . FILES_MATCHING PATTERN "*.dll")
+    install(FILES "${mp3lame_DIR}/copyright" DESTINATION licenses RENAME LAME.txt)
+  endif()
   install(TARGETS Scratch RUNTIME DESTINATION . BUNDLE DESTINATION .)
 endif()
