@@ -45,21 +45,54 @@ struct Palette {
     Colour deck()const{return rgb(dark?0x302a27:0xf4ebdb);}
     Colour track(int i)const{static unsigned light[]={0xffe8d6,0xd8f3dc,0xe0eaff,0xfff3b0},night[]={0x4a3426,0x2a4733,0x2e3560,0x4d4724};return rgb((dark?night:light)[i%4]);}
 };
+Font mono(float size){return Font(FontOptions("Consolas",size,Font::bold));}
 struct Look : LookAndFeel_V4 {
     Palette palette;
     void refresh(){setColour(Label::textColourId,palette.ink());setColour(TextEditor::textColourId,palette.ink());setColour(TextEditor::backgroundColourId,palette.surface());setColour(ComboBox::backgroundColourId,palette.surface());setColour(ComboBox::textColourId,palette.ink());setColour(Slider::textBoxTextColourId,palette.ink());}
-    void drawButtonBackground(Graphics& g,Button& b,const Colour& colour,bool hover,bool down)override {
-        auto r=b.getLocalBounds().toFloat().reduced(1);r.removeFromBottom(4);
-        g.setColour(palette.dark?Colours::black:palette.ink());g.fillRoundedRectangle(r.translated(0,4),7);
-        if(down)r.translate(0,3);
-        auto fill=b.getToggleState()?rgb(0x4ade80):colour;
-        g.setColour(hover?fill.brighter(.10f):fill);g.fillRoundedRectangle(r,7);
-        g.setColour(palette.ink());g.drawRoundedRectangle(r,7,2.4f);
+    void drawLinearSlider(Graphics& g,int x,int y,int w,int h,float pos,float,float,Slider::SliderStyle,Slider& slider)override{
+        const auto mid=float(y+h/2);
+        g.setColour(palette.ink().withAlpha(.16f));g.fillRoundedRectangle(float(x),mid-3,float(w),6,3);
+        if(slider.getMinimum()==0){g.setColour(rgb(0xff4d4d));g.fillRoundedRectangle(float(x),mid-3,std::max(0.f,pos-x),6,3);}
+        g.setColour(palette.surface());g.fillRoundedRectangle(pos-5,mid-8,10,16,2);
+        g.setColour(palette.ink());g.drawRoundedRectangle(pos-5,mid-8,10,16,2,2);
     }
-    void drawButtonText(Graphics& g,TextButton& b,bool,bool)override {
-        g.setFont(FontOptions(13,Font::bold)); auto fill=b.findColour(TextButton::buttonColourId);
-        auto contrast=b.getToggleState()?rgb(0x231f20):(fill.getPerceivedBrightness()<.47f?Colours::white:rgb(0x231f20));
-        g.setColour(contrast.withMultipliedAlpha(b.isEnabled()?1.f:.45f));g.drawFittedText(b.getButtonText(),b.getLocalBounds().reduced(4,5),Justification::centred,1);
+    void drawButtonBackground(Graphics& g,Button& b,const Colour& colour,bool hover,bool down)override {
+        auto r=b.getLocalBounds().toFloat().reduced(1.5f);
+        auto id=b.getComponentID();
+        if(id=="slot"){
+            Path path,dash;path.addRoundedRectangle(r,11);float d[]={10,5};
+            PathStrokeType(3).createDashedStroke(dash,path,d,2);
+            g.setColour(palette.ink().withAlpha(hover?.09f:.025f));g.fillPath(path);
+            g.setColour(palette.ink().withAlpha(.48f));g.fillPath(dash);return;
+        }
+        if(id=="lamp"){g.setColour(colour);g.fillEllipse(r);g.setColour(palette.ink());g.drawEllipse(r,2);return;}
+        bool lip=id=="rec"||id=="blue";
+        r.removeFromBottom(lip?7:4);
+        g.setColour(palette.dark?Colours::black:palette.ink());g.fillRoundedRectangle(r.translated(0,lip?7.f:4.f),9);
+        if(lip){g.setColour(rgb(id=="rec"?0xb91c1c:0x1d4ed8));g.fillRoundedRectangle(r.translated(0,4),9);}
+        if(down)r.translate(0,3);
+        auto fill=b.getToggleState()?rgb(id=="arm"?0xff4d4d:0x7df0b0):colour;
+        if(!b.isEnabled())fill=palette.deck().interpolatedWith(palette.ink(),.16f);
+        g.setColour(hover?fill.brighter(.10f):fill);g.fillRoundedRectangle(r,9);
+        g.setColour(palette.ink().withAlpha(b.isEnabled()?1.f:.4f));g.drawRoundedRectangle(r,9,2.8f);
+    }
+    void drawButtonText(Graphics& g,TextButton& b,bool,bool down)override {
+        auto id=b.getComponentID();auto label=b.getButtonText();if(id=="lamp")return;
+        auto r=b.getLocalBounds().withTrimmedBottom(id=="rec"||id=="blue"?7:4).translated(0,down?3:0);
+        auto fg=id=="blue"||id=="rec"?Colours::white:b.getToggleState()?rgb(0x231f20):palette.ink();
+        g.setColour(fg.withAlpha(b.isEnabled()?1.f:.45f));
+        int x=r.getCentreX(),y=r.getCentreY();
+        if(id=="arm"){g.setColour(b.getToggleState()?Colours::white:rgb(0xff4d4d));g.fillEllipse(float(x-5),float(y-5),10,10);return;}
+        if(id=="roll"){g.drawRoundedRectangle(float(x-10),float(y-8),20,16,2,1.6f);for(int j=-6;j<=6;j+=4)g.fillRect(x+j,y-7,2,10);return;}
+        g.setFont(mono(id=="rec"?25.f:id=="play"?21.f:id=="blue"?16.f:17.f));
+        if(id=="rec"||id=="play"){
+            int a=x-(id=="rec"?38:34);
+            if(label=="REC")g.fillEllipse(float(a),float(y-7),14,14);
+            else if(label=="PLAY"){Path triangle;triangle.addTriangle(float(a),float(y-7),float(a),float(y+7),float(a+11),float(y));g.fillPath(triangle);}
+            else g.fillRect(a-3,y-5,10,10);
+            r.removeFromLeft(20);
+        }
+        g.drawFittedText(label,r.reduced(3,0),Justification::centred,1);
     }
 };
 class Engine : public AudioIODeviceCallback {
@@ -80,12 +113,12 @@ public:
     ~Engine()override{devices.removeAudioCallback(this);}
     String initialise(){auto err=devices.initialiseWithDefaultDevices(1,2);if(err.isNotEmpty())err=devices.initialiseWithDefaultDevices(0,2);devices.addAudioCallback(this);return err;}
     size_t length() const {size_t n=0;for(auto& t:session.tracks)n=std::max(n,t.audio.size());return n;}
-    double duration() const{return std::max(8.,double(length())/rate);}
+    double duration() const{return std::max(16.,double(length())/rate);}
     void audioDeviceAboutToStart(AudioIODevice* d)override{const ScopedLock guard(lock);deviceRate=d->getCurrentSampleRate();live=std::make_unique<Tuner>(deviceRate);if(monitorTune>=0&&monitorTune<int(session.tracks.size())){auto& t=session.tracks[size_t(monitorTune)];live->set(t.tuneRoot,t.tuneScale,t.tuneStrength);}}
-    void audioDeviceStopped()override{const ScopedLock guard(lock);playing=false;}
+    void audioDeviceStopped()override{const ScopedLock guard(lock);playing=false;if(recording)full=true;}
     void audioDeviceIOCallbackWithContext(const float* const* in,int ni,float* const* out,int no,int frames,const AudioIODeviceCallbackContext&)override{
-        for(int c=0;c<no;++c)if(out[c])FloatVectorOperations::clear(out[c],frames);
-        const ScopedTryLock guard(lock);if(!guard.isLocked())return;
+        for(int c=2;c<no;++c)if(out[c])FloatVectorOperations::clear(out[c],frames);
+        const ScopedLock guard(lock);
         float maxPeak=0;bool solo=false;for(auto& t:session.tracks)solo|=t.solo&&!t.mute;
         const double step=rate/deviceRate; const auto end=length();
         std::array<std::pair<float,float>,128> gains{};
@@ -93,7 +126,7 @@ public:
         for(size_t j=0;j<count;++j)gains[j]=scratch::pan(session.tracks[j].pan);
         for(int i=0;i<frames;++i){
             float input=ni>0&&in[0]?in[0][i]:0;maxPeak=std::max(maxPeak,std::abs(input));
-            if(recording&&!full){if(written<capture.size())capture[written++]=input;else full=true;}
+            if(recording&&!full){if(ni==0||!in[0])full=true;else if(written<capture.size())capture[written++]=input;else full=true;}
             float l=0,r=0;float wetInput=monitorTune>=0&&live?live->process(input):input;
             for(size_t j=0;j<count;++j){
                 auto& t=session.tracks[j]; if(t.mute||(solo&&!t.solo))continue;
@@ -113,13 +146,17 @@ public:
     void preview(int key,int kind,int wave){const ScopedLock g(lock);auto it=std::find_if(voices.begin(),voices.end(),[](auto& v){return v.key<0;});if(it==voices.end())it=voices.begin();*it={key,kind,wave,0};}
     bool begin(){
         auto* device=devices.getCurrentAudioDevice();if(!device||device->getActiveInputChannels().isZero())return false;
+        return beginCapture(300);
+    }
+    bool beginCapture(int seconds){
         if(armed<0||armed>=int(session.tracks.size())||session.tracks[size_t(armed)].kind!=0)return false;
-        std::vector<float> buffer(size_t(deviceRate*60*5),0);
+        std::vector<float> buffer(size_t(deviceRate*seconds),0);
         const ScopedLock g(lock);capture.swap(buffer);recordRate=deviceRate;written=0;recordTrack=armed;recording=true;full=false;playing=true;pos=0;return true;
     }
     void finish(){
         std::vector<float> recorded;int index;double sr;
         {const ScopedLock g(lock);if(!recording)return;recording=false;playing=false;pos=0;index=recordTrack;sr=recordRate;capture.swap(recorded);recorded.resize(written);}
+        if(recorded.empty())return;
         auto mono=resample(recorded,sr);
         const ScopedLock g(lock);if(index>=0&&index<int(session.tracks.size())){auto& t=session.tracks[size_t(index)];t.audio=std::move(mono);t.wet.clear();t.tuned=false;}
     }
@@ -165,14 +202,14 @@ bool loadArchive(const File& file,Session& result){
 
 class MainView : public Component,private Timer,public FileDragAndDropTarget {
     Engine engine;Look look;AudioFormatManager formats;
-    Label project,status,clock;TextButton add{" + ADD TRACK"},import{"IMPORT"},open{"OPEN"},save{"SAVE"},exportBtn{"EXPORT WAV"},settings{"SETTINGS"},theme{"DARK"},tune{"AUTO TUNE"},rewind{"|<<"},play{"PLAY"},rec{"REC"},synthBtn{"SYNTH"},drumsBtn{"DRUMS"},undo{"UNDO"},click{"CLICK"},quant{"QUANTIZE"},revert{"REVERT"};
+    Label project,status,clock;TextButton closeKey,minKey,maxKey,gear{"*"},tempo,add{" + ADD TRACK"},import{"IMPORT"},open{"OPEN"},save{"SAVE"},exportBtn{"EXPORT"},settings{"SETTINGS"},theme{"DARK"},tune{"AUTO TUNE"},rewind{"|<<"},play{"PLAY"},rec{"REC"},synthBtn{"SYNTH"},drumsBtn{"DRUMS"},undo{"UNDO"},click{"CLICK"},quant{"QUANTIZE"},revert{"REVERT"};
     ComboBox bpm,metre,gridBox,wave;
     Viewport viewport;Component laneList;std::unique_ptr<FileChooser> chooser;
     File current;int editor=-1;std::optional<Session> previous;
     std::vector<std::unique_ptr<Component>> rows;
     Rectangle<int> editBounds,transport;
     int activeNote=-1; bool dragResize=false;double dragOffset=0;
-    static constexpr int rowHeight=105;
+    static constexpr int rowHeight=117;
     void msg(String s){status.setText(s,dontSendNotification);}
     void button(TextButton& b,std::function<void()> fn){addAndMakeVisible(b);b.onClick=std::move(fn);b.setWantsKeyboardFocus(false);}
     void colours(){
@@ -182,7 +219,7 @@ class MainView : public Component,private Timer,public FileDragAndDropTarget {
         rec.setColour(TextButton::buttonColourId,rgb(0xff4d4d));project.setColour(Label::textColourId,p.ink());status.setColour(Label::textColourId,p.ink());clock.setColour(Label::textColourId,rgb(0x4ade80));rebuild();repaint();
     }
     bool editingAllowed(){if(engine.recording){msg("Stop recording before editing.");return false;}return true;}
-    void checkpoint(){const ScopedLock g(engine.lock);previous=engine.session;}
+    void checkpoint(){previous=engine.session;}
     void stop(){engine.finish();{const ScopedLock g(engine.lock);engine.playing=false;}rebuild();}
     void togglePlay(){if(engine.recording){stop();return;}const ScopedLock g(engine.lock);if(engine.length()==0){msg("Add or record audio first.");return;}engine.playing=!engine.playing;}
     void toggleRec(){if(engine.recording){stop();msg("Take recorded");return;}if(engine.armed<0){addTrack(0);}checkpoint();if(!engine.begin())msg("Arm an audio track and enable a microphone in Settings.");else msg("Recording • press R or Space to stop");}
@@ -219,7 +256,7 @@ class MainView : public Component,private Timer,public FileDragAndDropTarget {
     void pick(String title,String filter,int flags,std::function<void(File)> done,File start={}){
         chooser=std::make_unique<FileChooser>(title,start,filter);chooser->launchAsync(flags,[safe=Component::SafePointer<MainView>(this),done=std::move(done)](const FileChooser& c){if(safe&&c.getResult()!=File{})done(c.getResult());});
     }
-    void saveProject(){if(!editingAllowed())return;auto commit=[this](File f){f=f.withFileExtension("scratch");engine.session.name=project.getText();if(saveArchive(f,engine.session)){current=f;msg("Saved "+f.getFileName());}else msg("Could not save project");};if(current!=File{})commit(current);else pick("Save project","*.scratch",FileBrowserComponent::saveMode|FileBrowserComponent::canSelectFiles|FileBrowserComponent::warnAboutOverwriting,commit,File::getSpecialLocation(File::userDocumentsDirectory).getChildFile(project.getText()+".scratch"));}
+    void saveProject(bool as=false){if(!editingAllowed())return;auto commit=[this](File f){f=f.withFileExtension("scratch");engine.session.name=project.getText();if(saveArchive(f,engine.session)){current=f;msg("Saved "+f.getFileName());}else msg("Could not save project");};if(!as&&current!=File{})commit(current);else pick("Save project","*.scratch",FileBrowserComponent::saveMode|FileBrowserComponent::canSelectFiles|FileBrowserComponent::warnAboutOverwriting,commit,File::getSpecialLocation(File::userDocumentsDirectory).getChildFile(project.getText()+".scratch"));}
     void openProject(File f){if(!editingAllowed())return;Session s;if(!loadArchive(f,s)){msg("Invalid or unsupported Scratch project");return;}checkpoint();{const ScopedLock g(engine.lock);engine.playing=false;engine.pos=0;engine.session=std::move(s);engine.monitorTune=-1;engine.armed=engine.session.tracks.empty()?-1:0;}editor=-1;current=f;sync();rebuild();msg("Opened "+f.getFileName());}
     void loadAudio(File f){
         if(!editingAllowed())return;if(f.hasFileExtension("scratch")){openProject(f);return;}if(engine.session.tracks.size()>=128)return;
@@ -236,7 +273,7 @@ class MainView : public Component,private Timer,public FileDragAndDropTarget {
         out->flush();bool ok=out->getStatus().wasOk();out.reset();return ok&&tmp.overwriteTargetFileWithTemporary();
     }
     void exportAudio(){if(!editingAllowed())return;auto n=engine.length();if(!n){msg("No audio to export");return;}pick("Choose export folder","*",FileBrowserComponent::openMode|FileBrowserComponent::canSelectDirectories,[this](File dir){if(!editingAllowed())return;auto n=engine.length();if(!n)return;auto s=engine.session;auto folder=dir.getNonexistentChildFile(File::createLegalFileName(s.name)+" - Stems","",false);if(!folder.createDirectory().wasOk()){msg("Could not create export directory");return;}bool ok=writeWave(folder.getChildFile("Mix.wav"),s,-1,n);for(size_t i=0;i<s.tracks.size();++i)if(!s.tracks[i].mute&&!s.tracks[i].audio.empty())ok=writeWave(folder.getChildFile(String(int(i+1))+" - "+File::createLegalFileName(s.tracks[i].name)+".wav"),s,int(i),n)&&ok;msg(ok?"Exported mix and stems to "+folder.getFileName():"Some exports failed");});}
-    void sync(){project.setText(engine.session.name,dontSendNotification);bpm.setSelectedId(engine.session.bpm,dontSendNotification);metre.setSelectedId(engine.session.beats,dontSendNotification);click.setToggleState(engine.session.click,dontSendNotification);}
+    void sync(){tempo.setButtonText(String(engine.session.bpm)+" BPM");project.setText(engine.session.name,dontSendNotification);bpm.setSelectedId(engine.session.bpm,dontSendNotification);metre.setSelectedId(engine.session.beats,dontSendNotification);click.setToggleState(engine.session.click,dontSendNotification);}
     class Lane : public Component {
         MainView& owner;int index;
         Label name;TextButton arm{"R"},monitor{"I"},mute{"M"},solo{"S"},edit{"ROLL"},remove{"X"};Slider vol,pan;
@@ -244,7 +281,7 @@ class MainView : public Component,private Timer,public FileDragAndDropTarget {
         Track& track(){return owner.engine.session.tracks[size_t(index)];}
     public:
         Lane(MainView& v,int i):owner(v),index(i){
-            auto& t=track();name.setText(t.name,dontSendNotification);name.setEditable(true);addAndMakeVisible(name);name.onTextChange=[this]{if(!owner.editingAllowed())return;const ScopedLock g(owner.engine.lock);track().name=name.getText();};
+            arm.setComponentID("arm");edit.setComponentID("roll");name.setFont(mono(16));auto& t=track();name.setText(t.name,dontSendNotification);name.setEditable(true);addAndMakeVisible(name);name.onTextChange=[this]{if(!owner.editingAllowed())return;const ScopedLock g(owner.engine.lock);track().name=name.getText();};
             auto bind=[&](TextButton& b,bool toggle,std::function<void()> cb){addAndMakeVisible(b);b.setWantsKeyboardFocus(false);b.setClickingTogglesState(toggle);b.setColour(TextButton::buttonColourId,owner.look.palette.surface());b.onClick=std::move(cb);};
             bind(arm,false,[this]{if(!owner.editingAllowed())return;{const ScopedLock g(owner.engine.lock);owner.engine.armed=owner.engine.armed==index?-1:index;}owner.repaint();for(auto& r:owner.rows)r->repaint();});
             bind(monitor,true,[this]{const ScopedLock g(owner.engine.lock);track().monitor=monitor.getToggleState();});
@@ -253,21 +290,29 @@ class MainView : public Component,private Timer,public FileDragAndDropTarget {
             bind(edit,false,[this]{owner.showEditor(index);});
             bind(remove,false,[this]{if(!owner.editingAllowed())return;MessageManager::callAsync([safe=Component::SafePointer<MainView>(&owner),i=index]{if(safe)safe->removeTrack(i);});});
             monitor.setVisible(t.kind==0);edit.setVisible(t.kind!=0);monitor.setToggleState(t.monitor,dontSendNotification);mute.setToggleState(t.mute,dontSendNotification);solo.setToggleState(t.solo,dontSendNotification);
-            for(auto* s:{&vol,&pan}){addAndMakeVisible(*s);s->setSliderStyle(Slider::RotaryHorizontalVerticalDrag);s->setTextBoxStyle(Slider::TextBoxBelow,false,45,17);s->setColour(Slider::rotarySliderFillColourId,rgb(0x3b82f6));s->setWantsKeyboardFocus(false);}
-            vol.setRange(0,2,.01);vol.setValue(t.volume,dontSendNotification);vol.onValueChange=[this]{const ScopedLock g(owner.engine.lock);track().volume=float(vol.getValue());};
-            pan.setRange(-1,1,.01);pan.setValue(t.pan,dontSendNotification);pan.onValueChange=[this]{const ScopedLock g(owner.engine.lock);track().pan=float(pan.getValue());};
+            for(auto* s:{&vol,&pan}){addAndMakeVisible(*s);s->setSliderStyle(Slider::LinearHorizontal);s->setTextBoxStyle(Slider::NoTextBox,false,45,17);s->setColour(Slider::rotarySliderFillColourId,rgb(0x3b82f6));s->setWantsKeyboardFocus(false);}
+            vol.setRange(0,std::max(1.,double(t.volume)),.01);vol.setValue(t.volume,dontSendNotification);vol.onValueChange=[this]{const ScopedLock g(owner.engine.lock);track().volume=float(vol.getValue());repaint();};
+            pan.setRange(-1,1,.01);pan.setValue(t.pan,dontSendNotification);pan.onValueChange=[this]{const ScopedLock g(owner.engine.lock);track().pan=float(pan.getValue());repaint();};
             vol.setTooltip("Track volume");pan.setTooltip("Stereo pan");arm.setTooltip("Arm for recording");monitor.setTooltip("Input monitoring (use headphones)");mute.setTooltip("Mute track");solo.setTooltip("Solo track");remove.setTooltip("Delete track");
         }
         void resized()override{
-            auto r=getLocalBounds().reduced(12);auto left=r.removeFromLeft(145);name.setBounds(left.removeFromTop(31));auto buttons=left.removeFromBottom(30);arm.setBounds(buttons.removeFromLeft(33));monitor.setBounds(buttons.removeFromLeft(33));edit.setBounds(buttons.removeFromLeft(58));
-            r.removeFromLeft(10);auto controls=r.removeFromRight(190);auto top=controls.removeFromTop(30);mute.setBounds(top.removeFromLeft(38));solo.setBounds(top.removeFromLeft(38));remove.setBounds(top.removeFromRight(38));vol.setBounds(controls.removeFromLeft(72));pan.setBounds(controls.removeFromLeft(72));waveform=r.reduced(7,7);
+            name.setBounds(56,15,120,31);vol.setBounds(36,47,108,22);pan.setBounds(36,68,108,22);
+            waveform={184,19,getWidth()-467,66};
+            auto strip=Rectangle<int>(getWidth()-266,28,256,49);
+            for(auto* b:{&arm,track().kind==0?&monitor:&edit,&mute,&solo,&remove}){b->setBounds(strip.removeFromLeft(44));strip.removeFromLeft(8);}
         }
         void paint(Graphics& g)override{
-            auto p=owner.look.palette;auto r=getLocalBounds().toFloat().reduced(3);r.removeFromBottom(4);g.setColour(p.dark?Colours::black:p.ink());g.fillRoundedRectangle(r.translated(2,4),11);g.setColour(p.track(track().colour));g.fillRoundedRectangle(r,11);g.setColour(p.ink());g.drawRoundedRectangle(r,11,2.5);
-            auto& t=track();g.setFont(FontOptions(11,Font::bold));g.drawText(t.kind==0?"AUDIO":t.kind==1?"SYNTH":"DRUMS",16,32,115,18,Justification::centredLeft);g.drawText("VOL                 PAN",getWidth()-194,34,170,15,Justification::centredLeft);
-            arm.setToggleState(owner.engine.armed==index,dontSendNotification);g.setColour(p.surface());g.fillRoundedRectangle(waveform.toFloat(),7);g.setColour(p.ink());g.drawRoundedRectangle(waveform.toFloat(),7,1.8);
+            auto p=owner.look.palette;auto r=getLocalBounds().toFloat().reduced(2);r.setHeight(100);r.removeFromRight(4);
+            g.setColour(p.dark?Colours::black:p.ink());g.fillRoundedRectangle(r.translated(4,4),11);
+            auto& t=track();g.setColour(p.track(t.colour));g.fillRoundedRectangle(r,11);g.setColour(p.ink());g.drawRoundedRectangle(r,11,3);
+            g.fillRoundedRectangle(16,16,37,31,6);g.setColour(p.background());g.setFont(mono(22));g.drawText(String(index+1).paddedLeft('0',2),16,16,37,31,Justification::centred);
+            g.setFont(mono(11));g.setColour(p.ink().withAlpha(.72f));
+            g.drawText("VOL",16,47,25,22,Justification::centredLeft);g.drawText("PAN",16,68,25,22,Justification::centredLeft);
+            g.drawText(String(roundToInt(t.volume*100))+"%",140,47,32,22,Justification::centredRight);
+            g.drawText(t.pan==0?String("C"):String(t.pan<0?"L":"R")+String(roundToInt(std::abs(t.pan)*100)),140,68,32,22,Justification::centredRight);
+            arm.setToggleState(owner.engine.armed==index,dontSendNotification);g.setColour(p.dark?Colours::black.withAlpha(.3f):Colours::white.withAlpha(.6f));g.fillRoundedRectangle(waveform.toFloat(),7);g.setColour(p.ink());g.drawRoundedRectangle(waveform.toFloat(),7,1.8);
             static unsigned bars[]={0xff9f1c,0x2ec4b6,0x5e60ce,0xf4a261};auto d=owner.engine.duration();auto y=waveform.getCentreY();g.setColour(p.ink().withAlpha(.15f));g.drawHorizontalLine(y,float(waveform.getX()+3),float(waveform.getRight()-3));g.setColour(rgb(bars[t.colour]));
-            auto width=std::max(1,waveform.getWidth()-6);for(int x=0;x<width;x+=3){auto begin=size_t(x*d*rate/width);if(begin>=t.audio.size())break;auto end=std::min(t.audio.size(),size_t((x+3)*d*rate/width));float peak=0;for(size_t i=begin;i<end;i+=std::max(size_t(1),(end-begin)/32))peak=std::max(peak,std::abs(t.audio[i]));auto h=std::min(1.f,peak)*float(waveform.getHeight()-8)*.5f;g.fillRect(float(waveform.getX()+3+x),float(y)-h,2.f,std::max(1.f,2*h));}
+            auto width=std::max(1,waveform.getWidth()-6);for(int x=0;x<width;x+=10){auto begin=size_t(x*d*rate/width);if(begin>=t.audio.size())break;auto end=std::min(t.audio.size(),size_t((x+10)*d*rate/width));float peak=0;for(size_t i=begin;i<end;i+=std::max(size_t(1),(end-begin)/32))peak=std::max(peak,std::abs(t.audio[i]));auto h=std::min(1.f,peak)*float(waveform.getHeight()-8)*.5f;g.fillRect(float(waveform.getX()+3+x),float(y)-std::max(2.f,h),7.f,std::max(4.f,2*h));}
             double pos;{const ScopedLock lock(owner.engine.lock);pos=owner.engine.pos/rate;}g.setColour(rgb(0xff4d4d));g.fillRect(float(waveform.getX()+3+std::clamp(pos/d,0.,1.)*width),float(waveform.getY()+3),2.f,float(waveform.getHeight()-6));
         }
         void mouseDown(const MouseEvent& e)override{if(waveform.contains(e.getPosition())&&!owner.engine.recording){const ScopedLock g(owner.engine.lock);owner.engine.pos=std::clamp(double(e.x-waveform.getX())/std::max(1,waveform.getWidth()),0.,1.)*owner.engine.duration()*rate;}}
@@ -292,10 +337,25 @@ class MainView : public Component,private Timer,public FileDragAndDropTarget {
         for(size_t i=0;i<t.notes.size();++i){auto& n=t.notes[i];if(rowAt(n.key)<0||rowAt(n.key)>=rollRows())continue;g.setColour(int(i)==activeNote?rgb(0xffd166):rgb(0x3b82f6));g.fillRoundedRectangle(noteRect(n),3);g.setColour(p.ink());g.drawRoundedRectangle(noteRect(n),3,1);}
     }
 public:
-    MainView(){
+    MainView(bool testing=false){
+        auto window=[this]{return findParentComponentOfClass<DocumentWindow>();};
+        button(closeKey,[window]{if(auto* w=window())w->closeButtonPressed();});
+        button(minKey,[window]{if(auto* w=window())w->setMinimised(true);});
+        button(maxKey,[window]{if(auto* w=window())w->setFullScreen(!w->isFullScreen());});
+        int i=0;unsigned lights[]={0xff6b6b,0xffd166,0x4ecdc4};
+        for(auto* b:{&closeKey,&minKey,&maxKey}){b->setComponentID("lamp");b->setColour(TextButton::buttonColourId,rgb(lights[i++]));}
+        button(gear,[this]{PopupMenu m;m.addItem(1,"Open project");m.addItem(2,"Import audio");m.addItem(3,"Audio settings");m.addItem(4,look.palette.dark?"Light appearance":"Dark appearance");m.addItem(5,"Undo / redo");m.addItem(6,"Save as...");
+            m.showMenuAsync(PopupMenu::Options().withTargetComponent(&gear),[s=Component::SafePointer<MainView>(this)](int id){if(!s)return;
+            if(id==1)s->open.triggerClick();if(id==2)s->import.triggerClick();if(id==3)s->settings.triggerClick();if(id==4)s->theme.triggerClick();if(id==5)s->undoChange();if(id==6)s->saveProject(true);});});
+        button(tempo,[this]{PopupMenu menu;menu.addItem(1,"Metronome",true,engine.session.click);menu.addItem(2,"3/4",true,engine.session.beats==3);menu.addItem(3,"4/4",true,engine.session.beats==4);
+            for(int start=40;start<=240;start+=20){PopupMenu sub;for(int n=start;n<=std::min(start+19,240);++n)sub.addItem(n,String(n),true,n==engine.session.bpm);menu.addSubMenu(String(start)+" - "+String(std::min(start+19,240)),sub);}
+            menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&tempo),[s=Component::SafePointer<MainView>(this)](int id){if(!s||!id)return;const ScopedLock g(s->engine.lock);auto& song=s->engine.session;if(id==1)song.click=!song.click;else if(id<4)song.beats=id+1;else song.bpm=id;s->sync();s->repaint();});});
+        tempo.setColour(TextButton::buttonColourId,rgb(0x4ade80));gear.setColour(TextButton::buttonColourId,Colours::white);
+        add.setComponentID("slot");rec.setComponentID("rec");play.setComponentID("play");save.setComponentID("blue");exportBtn.setComponentID("blue");
+
         setLookAndFeel(&look);setWantsKeyboardFocus(true);formats.registerBasicFormats();
-        addAndMakeVisible(project);project.setEditable(true);project.setFont(FontOptions(20,Font::bold));project.onTextChange=[this]{engine.session.name=project.getText();};
-        addAndMakeVisible(status);status.setFont(FontOptions(12));addAndMakeVisible(clock);clock.setFont(FontOptions(29,Font::bold));clock.setJustificationType(Justification::centred);
+        addAndMakeVisible(project);project.setEditable(true);project.setFont(mono(23));project.onTextChange=[this]{engine.session.name=project.getText();};
+        addAndMakeVisible(status);status.setFont(FontOptions(12));addAndMakeVisible(clock);clock.setFont(mono(36));clock.setJustificationType(Justification::centred);
         button(add,[this]{chooseTrack();});button(import,[this]{pick("Import audio","*.wav;*.mp3;*.aiff;*.flac;*.ogg",FileBrowserComponent::openMode|FileBrowserComponent::canSelectFiles,[this](File f){loadAudio(f);});});
         button(open,[this]{pick("Open Scratch project","*.scratch",FileBrowserComponent::openMode|FileBrowserComponent::canSelectFiles,[this](File f){openProject(f);});});
         button(save,[this]{saveProject();});button(exportBtn,[this]{exportAudio();});
@@ -308,37 +368,111 @@ public:
         addAndMakeVisible(gridBox);StringArray grids{"1/4","1/8","1/16","1/32","1/4T","1/8T","1/16T"};gridBox.addItemList(grids,1);gridBox.setSelectedId(3);gridBox.onChange=[this]{repaint();};
         addAndMakeVisible(wave);wave.addItemList({"SINE","SAW","SQUARE","TRIANGLE"},1);wave.setSelectedId(1);wave.onChange=[this]{if(editor>=0&&engine.session.tracks[size_t(editor)].kind==1){checkpoint();engine.session.tracks[size_t(editor)].wave=wave.getSelectedId()-1;rerender(editor);}};
         addAndMakeVisible(viewport);viewport.setViewedComponent(&laneList,false);viewport.setScrollBarsShown(true,false);
-        sync();colours();setSize(1120,700);auto err=engine.initialise();msg(err.isEmpty()?"Drop audio here or add a track.":err);startTimerHz(20);
+        for(Component* item:std::array<Component*,8>{&settings,&theme,&import,&open,&undo,&click,&bpm,&metre})item->setVisible(false);
+        laneList.addAndMakeVisible(add);sync();colours();setSize(1028,780);if(testing)return;auto err=engine.initialise();msg(err.isEmpty()?"made by howldev":err);startTimerHz(20);
+    }
+    bool verify(File dir){
+        auto log=dir.getChildFile("checks.txt");
+        auto check=[&](bool ok,const String& name){log.appendText((ok?"PASS ":"FAIL ")+name+"\n");return ok;};
+        engine.session.tracks.emplace_back();engine.armed=0;
+        auto& t=engine.session.tracks.front();
+        float left[256]{},right[256]{},input[256]{};
+        const float* in[]={input};float* out[]={left,right};
+        auto process=[&](int count){engine.audioDeviceIOCallbackWithContext(in,1,out,2,count,AudioIODeviceCallbackContext{});};
+        for(int sr:{44100,48000,96000}){
+            engine.deviceRate=sr;t.monitor=true;engine.live=std::make_unique<Tuner>(sr);engine.monitorTune=0;engine.live->set(0,0,85);
+            if(!check(engine.beginCapture(2),"arm "+String(sr)))return false;
+            for(int i=0;i<sr;i+=256){for(int j=0;j<256;++j)input[j]=float(.5*std::sin(2*pi*445*(i+j)/sr));process(std::min(256,sr-i));}
+            if(!check(engine.written==size_t(sr)&&engine.peak.load()>.4f&&FloatVectorOperations::findMaximum(left,128)>.1f,"continuous capture and monitored signal"))return false;
+            engine.finish();if(!check(t.audio.size()==48000&&std::abs(t.audio[12000]-.5f)<.002f,"dry take at project sample rate"))return false;
+            auto before=t.audio;engine.beginCapture(1);engine.finish();if(!check(before==t.audio,"empty capture preserves take"))return false;
+        }
+        engine.deviceRate=48000;engine.monitorTune=-1;t.monitor=false;t.pan=-1;engine.playing=true;engine.pos=0;process(256);
+        if(!check(left[10]==t.audio[10]&&right[10]==0,"playback and hard left pan"))return false;
+        t.mute=true;process(256);if(!check(left[10]==0&&right[10]==0,"mute"))return false;
+        t.mute=false;t.pan=0;engine.playing=false;engine.pos=0;
+        auto projectFile=dir.getChildFile("test.scratch");Session copy;
+        if(!check(saveArchive(projectFile,engine.session)&&loadArchive(projectFile,copy)&&copy.tracks.size()==1&&copy.tracks[0].audio==t.audio,"project round trip"))return false;
+        auto wav=dir.getChildFile("mix.wav");if(!check(writeWave(wav,copy,-1,48000),"WAV export"))return false;
+        std::unique_ptr<AudioFormatReader> reader(formats.createReaderFor(wav));
+        if(!check(reader&&reader->numChannels==2&&reader->bitsPerSample==24&&reader->lengthInSamples==48000,"stereo WAV format"))return false;
+        loadAudio(wav);if(!check(engine.session.tracks.size()==2&&engine.session.tracks[1].audio.size()==48000,"WAV reimport"))return false;
+        undoChange();if(!check(engine.session.tracks.size()==1,"undo import"))return false;
+        engine.session.tracks.clear();addTrack(2);auto& drumTrack=engine.session.tracks.back();drumTrack.name="DRUM";drumTrack.colour=2;drumTrack.notes={{0,2,.06,.9},{1,3,.06,.8}};rerender(0);
+        if(!check(engine.length()>144000,"drum render"))return false;
+        engine.armed=-1;editor=-1;engine.session.name="SUNSHINE_DEMO_01";engine.session.bpm=100;sync();setSize(1028,1010);rebuild();timerCallback();
+        for(bool dark:{false,true}){look.palette.dark=dark;colours();auto img=createComponentSnapshot(getLocalBounds());auto stream=dir.getChildFile(dark?"dark.png":"light.png").createOutputStream();if(!check(stream&&PNGImageFormat().writeImageToStream(img,*stream),"render dashboard"))return false;}
+        addTrack(1);engine.session.tracks.back().notes={{60,.37,.5,.8}};quantizeAll(false);quantizeAll(true);
+        return check(engine.session.tracks.back().notes.front().start==.37&&!engine.session.tracks.back().audio.empty(),"synth render and reversible quantization");
     }
     ~MainView()override{stopTimer();setLookAndFeel(nullptr);}
     void resized()override{
-        auto r=getLocalBounds();auto top=r.removeFromTop(112).reduced(15,9);auto tools=top.removeFromTop(31);settings.setBounds(tools.removeFromRight(85));theme.setBounds(tools.removeFromRight(70).reduced(3,0));open.setBounds(tools.removeFromRight(71).reduced(3,0));import.setBounds(tools.removeFromRight(82).reduced(3,0));project.setBounds(tools);
-        top.removeFromTop(8);auto right=top.removeFromRight(260);save.setBounds(right.removeFromLeft(112).reduced(3,0));exportBtn.setBounds(right.reduced(3,0));auto centre=top.removeFromRight(370);clock.setBounds(centre.removeFromLeft(180));bpm.setBounds(centre.removeFromLeft(107).reduced(3,5));metre.setBounds(centre.reduced(3,5));add.setBounds(top.removeFromLeft(140).reduced(1,2));undo.setBounds(top.removeFromLeft(70).reduced(3,2));click.setBounds(top.removeFromLeft(78).reduced(3,2));
-        auto footer=r.removeFromBottom(30);status.setBounds(footer.reduced(15,0));transport=r.removeFromBottom(104);auto tr=transport.reduced(16,16);int w=tr.getWidth()/6;for(auto* b:{&synthBtn,&drumsBtn,&tune,&rewind,&play,&rec})b->setBounds(tr.removeFromLeft(w).reduced(5,3));
+        auto r=getLocalBounds();int w=getWidth();r.removeFromTop(164);
+        closeKey.setBounds(13,4,15,15);minKey.setBounds(34,4,15,15);maxKey.setBounds(55,4,15,15);gear.setBounds(w-33,0,26,25);
+        project.setBounds(11,51,std::min(300,w-670),38);clock.setBounds(w-475,49,144,43);tempo.setBounds(w-327,53,83,36);
+        save.setBounds(w-216,47,96,48);exportBtn.setBounds(w-110,47,96,48);
+        auto footer=r.removeFromBottom(26);status.setBounds(footer.reduced(12,0));status.setJustificationType(Justification::centred);
+        transport=r.removeFromBottom(156);int x=(w-886)/2;
+        for(auto* b:{&synthBtn,&drumsBtn,&tune,&rewind,&play,&rec}){
+            int width=b==&rec?210:b==&play?180:b==&rewind?96:108;
+            b->setBounds(x,transport.getY()+(b==&rec?38:57),width,b==&rec?84:65);x+=width+15;
+        }
         bool editing=editor>=0;for(auto* b:{&quant,&revert})b->setVisible(editing);gridBox.setVisible(editing);wave.setVisible(editing&&engine.session.tracks[size_t(editor)].kind==1);
         editBounds={};if(editing){editBounds=r.removeFromBottom(std::min(260,r.getHeight()/2));auto eb=editBounds.reduced(12,5).removeFromTop(30);revert.setBounds(eb.removeFromRight(85));quant.setBounds(eb.removeFromRight(108).reduced(3,0));gridBox.setBounds(eb.removeFromRight(90).reduced(3,0));wave.setBounds(eb.removeFromRight(112).reduced(3,0));wave.setSelectedId(engine.session.tracks[size_t(editor)].wave+1,dontSendNotification);}
-        viewport.setBounds(r.reduced(13,10));int listWidth=std::max(1,viewport.getWidth()-16);laneList.setSize(listWidth,std::max(viewport.getHeight(),int(rows.size())*rowHeight));for(int i=0;i<int(rows.size());++i)rows[size_t(i)]->setBounds(0,i*rowHeight,listWidth,rowHeight);
+        viewport.setBounds(r.reduced(11,0));int listWidth=std::max(1,viewport.getWidth()-(int(rows.size())*rowHeight+100>viewport.getHeight()?16:0));
+        laneList.setSize(listWidth,std::max(viewport.getHeight(),int(rows.size())*rowHeight+100));
+        for(int i=0;i<int(rows.size());++i)rows[size_t(i)]->setBounds(0,i*rowHeight,listWidth,rowHeight);
+        add.setBounds(1,int(rows.size())*rowHeight,listWidth-5,76);
     }
     void paint(Graphics& g)override{
-        auto p=look.palette;g.fillAll(p.background());g.setColour(p.deck());g.fillRect(0,0,getWidth(),112);g.fillRect(transport);g.fillRect(0,getHeight()-30,getWidth(),30);g.setColour(p.ink());g.fillRect(0,109,getWidth(),3);g.fillRect(0,transport.getY(),getWidth(),3);g.setColour(rgb(0x18181b));g.fillRoundedRectangle(clock.getBounds().toFloat().reduced(1),8);g.setColour(p.ink());g.setFont(FontOptions(15,Font::bold));if(rows.empty())g.drawText("DROP AUDIO OR ADD A TRACK",viewport.getBounds(),Justification::centred);
-        drawRoll(g);
+        auto p=look.palette;int w=getWidth();g.fillAll(p.background());
+        g.setColour(p.ink());for(int y=2;y<31;y+=4)g.fillRect(0,y,w,1);
+        auto badge=[&](int x,int width){g.setColour(p.surface());g.fillRoundedRectangle(float(x),1,float(width),21,6);g.setColour(p.ink());g.drawRoundedRectangle(float(x),1,float(width),21,6,2);};
+        badge(6,70);badge(w/2-51,102);g.setFont(mono(16));g.drawText("SCRATCH",0,0,w,22,Justification::centred);
+        g.setColour(rgb(p.dark?0x2a2523:0xfffdf8));g.fillRect(0,30,w,80);
+        g.setColour(p.ink());g.fillRect(0,29,w,3);g.fillRect(0,107,w,3);
+        g.setColour(p.ink().withAlpha(.2f));g.fillRect(12,85,project.getWidth(),2);
+        g.setColour(rgb(0x18181b));g.fillRoundedRectangle(float(w-595),49,363,46,12);
+        g.setColour(engine.recording?rgb(0xff4d4d):p.ink());g.drawRoundedRectangle(float(w-595),49,363,46,12,3);
+        for(int j=0;j<12;++j)for(int k=0;k<7;++k){g.setColour(rgb(0x4ade80).withAlpha(j<engine.peak.load()*12?1.f:.15f));g.fillRect(w-581+j*8,57+k*4,6,3);}
+        g.setFont(mono(12));g.setColour(p.ink().withAlpha(.6f));g.drawText("TIME",27,125,80,30,Justification::centredLeft);
+        int width=std::max(1,laneList.getWidth()-467);auto d=engine.duration();
+        for(int i=0;i<=int(d);i+=std::max(1,int(d/32))){int x=195+roundToInt(i*width/d);g.fillRect(x,147,2,7);if(i%4==0)g.drawText(String(i)+"s",x,122,42,16,Justification::centredLeft);}
+        g.setColour(rgb(0xff4d4d));double bar=60.*engine.session.beats/engine.session.bpm;
+        for(int i=0;i*bar<d;i+=std::max(1,int(d/bar/20))){int x=195+roundToInt(i*bar*width/d);g.fillRect(x,138,2,16);g.drawText(String(i+1),x+4,136,35,16,Justification::centredLeft);}
+        int top=transport.getY();g.setColour(p.deck());g.fillRect(0,top,w,getHeight()-top);g.setColour(p.ink());g.fillRect(0,top,w,3);
+        g.setFont(mono(12));g.setColour(p.ink().withAlpha(.65f));String armed=engine.armed<0?String("NONE"):engine.session.tracks[size_t(engine.armed)].name;
+        g.drawText("ARMED  "+armed+"    INPUT  MIC",32,top+9,w/2-40,22,Justification::centredLeft);g.drawText("SPACE STOPS   1-9 ARM   CTRL+Z UNDO",w/2,top+9,w/2-32,22,Justification::centredRight);
+        for(int x:{10,w-10})g.drawEllipse(float(x-4),float(top+16),8,8,2);
+        const char* hints[]={"TAB","F2","AUDIO","ENTER","SPACE","R"};int n=0;
+        for(auto* b:{&synthBtn,&drumsBtn,&tune,&rewind,&play,&rec})g.drawText(hints[n++],b->getX(),top+127,b->getWidth(),19,Justification::centred);
+        g.fillRect(0,top+155,w,1);drawRoll(g);
+    }
+    void paintOverChildren(Graphics& g)override{
+        double pos;{const ScopedLock lock(engine.lock);pos=engine.pos;}
+        float x=195+float(std::min(1.,pos/rate/engine.duration())*(laneList.getWidth()-467));
+        g.setColour(rgb(0xff4d4d));g.fillRect(x,126.f,2.f,float(std::max(0,std::min(viewport.getBottom(),164+add.getBottom()+20-viewport.getViewPositionY())-126)));
+        Path tip;tip.addTriangle(x-9,116,x+9,116,x,129);g.fillPath(tip);g.setColour(look.palette.ink());g.strokePath(tip,PathStrokeType(2));
     }
     void timerCallback()override{
         double pos;bool playing,recording,full;{const ScopedLock g(engine.lock);pos=engine.pos/rate;playing=engine.playing;recording=engine.recording;full=engine.full;}
-        auto secs=int(pos);clock.setText(String::formatted("%02d:%02d.%d",secs/60,secs%60,int(pos*10)%10),dontSendNotification);play.setButtonText(playing&&!recording?"PAUSE":"PLAY");rec.setButtonText(recording?"STOP":"REC");if(recording&&full){stop();msg("Recording limit reached (5 minutes)");}for(auto& row:rows)row->repaint();if(editor>=0)repaint(editBounds);
+        repaint();auto secs=int(pos);clock.setText(String::formatted("%02d:%02d.%d",secs/60,secs%60,int(pos*10)%10),dontSendNotification);play.setButtonText(playing&&!recording?"PAUSE":"PLAY");rec.setButtonText(recording?"STOP":"REC");if(recording&&full){stop();msg("Capture stopped at limit or device interruption");}for(auto& row:rows)row->repaint();if(editor>=0)repaint(editBounds);
     }
     bool isInterestedInFileDrag(const StringArray&)override{return true;}
     void filesDropped(const StringArray& paths,int,int)override{for(auto& path:paths)loadAudio(File(path));}
     bool keyPressed(const KeyPress& k)override{
         auto c=k.getTextCharacter();auto ctrl=k.getModifiers().isCommandDown()||k.getModifiers().isCtrlDown();
-        if(ctrl){switch(std::tolower(c<128?int(c):0)){case 's':saveProject();return true;case 'o':open.triggerClick();return true;case 'e':exportAudio();return true;case 'z':undoChange();return true;}}
-        if(k==KeyPress::spaceKey){togglePlay();return true;}if(k==KeyPress::returnKey){rewind.triggerClick();return true;}
+        if(ctrl){switch(std::tolower(k.getKeyCode()&127)){case 's':saveProject();return true;case 'o':open.triggerClick();return true;case 'e':exportAudio();return true;case 'z':undoChange();return true;}}
+        if(k==KeyPress::tabKey){instrument(1);return true;}if(k==KeyPress::F2Key){instrument(2);return true;}if(k==KeyPress::spaceKey){togglePlay();return true;}if(k==KeyPress::returnKey){rewind.triggerClick();return true;}
         if(k==KeyPress::deleteKey&&editor>=0&&activeNote>=0&&editingAllowed()){auto& notes=engine.session.tracks[size_t(editor)].notes;if(activeNote<int(notes.size())){checkpoint();notes.erase(notes.begin()+activeNote);activeNote=-1;rerender(editor);}return true;}
         if(c=='r'||c=='R'){toggleRec();return true;}if(c>='0'&&c<='9'&&editingAllowed()){int i=int(c-'1');if(i<int(engine.session.tracks.size())){const ScopedLock g(engine.lock);engine.armed=i;}return true;}
         if(editor>=0){auto& t=engine.session.tracks[size_t(editor)];String keys=t.kind==2?"asdfghjk":"awsedftgyhujkolp";int j=keys.indexOfChar(juce_wchar(std::tolower(c<128?int(c):0)));if(j>=0){engine.preview(t.kind==2?j:60+j,t.kind,t.wave);return true;}}
         return false;
     }
+    ComponentDragger dragger;
     void mouseDown(const MouseEvent& e)override{
+        if(e.y<30){dragger.startDraggingComponent(getTopLevelComponent(),e);return;}
+        if(e.y>110&&e.y<164&&!engine.recording){const ScopedLock guard(engine.lock);engine.pos=std::clamp(double(e.x-195)/std::max(1,laneList.getWidth()-467),0.,1.)*engine.duration()*rate;return;}
         grabKeyboardFocus();if(editor<0||!gridRect().contains(e.getPosition())||!editingAllowed())return;
         auto& t=engine.session.tracks[size_t(editor)];activeNote=-1;
         for(int i=int(t.notes.size())-1;i>=0;--i)if(noteRect(t.notes[size_t(i)]).contains(e.position)){
@@ -348,6 +482,7 @@ public:
         if(e.mods.isRightButtonDown())return;checkpoint();auto step=scratch::grid(gridBox.getSelectedId()-1,engine.session.bpm);auto start=std::floor(timeAt(e.x)/step)*step;int key=keyAt(e.y);t.notes.push_back({key,start,t.kind==2?.06:step,.8});activeNote=int(t.notes.size())-1;dragResize=false;dragOffset=0;engine.preview(key,t.kind,t.wave);rerender(editor);
     }
     void mouseDrag(const MouseEvent& e)override{
+        if(e.getMouseDownY()<30){dragger.dragComponent(getTopLevelComponent(),e,nullptr);return;}
         if(editor<0||activeNote<0||!editingAllowed())return;auto& t=engine.session.tracks[size_t(editor)];if(activeNote>=int(t.notes.size())||t.kind==2)return;
         auto& n=t.notes[size_t(activeNote)];auto step=e.mods.isAltDown()?.001:scratch::grid(gridBox.getSelectedId()-1,engine.session.bpm);if(dragResize)n.length=std::max(step,std::round((timeAt(e.x)-n.start)/step)*step);else{n.start=std::max(0.,std::round((timeAt(e.x)-dragOffset)/step)*step);n.key=keyAt(e.y);n.original=-1;}repaint(editBounds);
     }
@@ -355,7 +490,7 @@ public:
 };
 class ScratchApp : public JUCEApplication {
     class Window:public DocumentWindow{
-    public:Window():DocumentWindow("Scratch",rgb(0x231f20),DocumentWindow::allButtons){setUsingNativeTitleBar(true);setResizable(true,true);setResizeLimits(850,520,2400,1600);setContentOwned(new MainView(),true);centreWithSize(1120,700);setVisible(true);}
+    public:Window():DocumentWindow("Scratch",rgb(0x231f20),DocumentWindow::allButtons){setUsingNativeTitleBar(false);setTitleBarHeight(0);setTitleBarButtonsRequired(0,false);setResizable(true,true);setResizeLimits(910,600,2400,1600);setContentOwned(new MainView(),true);centreWithSize(1028,780);setVisible(true);}
     void closeButtonPressed()override{JUCEApplication::getInstance()->systemRequestedQuit();}
     };
     std::unique_ptr<Window> window;
@@ -363,7 +498,9 @@ public:
     const String getApplicationName()override{return "Scratch";}
     const String getApplicationVersion()override{return "0.1.0";}
     bool moreThanOneInstanceAllowed()override{return true;}
-    void initialise(const String&)override{window=std::make_unique<Window>();}
+    void initialise(const String& args)override{
+        if(args.contains("--verify")){auto dir=File::getCurrentWorkingDirectory().getChildFile("verification");dir.createDirectory();auto view=std::make_unique<MainView>(true);setApplicationReturnValue(view->verify(dir)?0:1);quit();return;}
+        window=std::make_unique<Window>();}
     void shutdown()override{window.reset();}
 };
 }
