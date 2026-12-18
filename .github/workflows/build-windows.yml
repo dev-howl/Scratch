@@ -13,8 +13,10 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+      - name: Install LAME
+        run: vcpkg install mp3lame:x64-windows
       - name: Configure Visual Studio x64
-        run: cmake -S Scratch-Windows -B build-windows -A x64
+        run: cmake -S Scratch-Windows -B build-windows -A x64 "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
       - name: Build
         run: cmake --build build-windows --config Release --parallel 2
       - name: Run core tests
