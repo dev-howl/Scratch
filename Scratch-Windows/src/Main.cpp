@@ -87,8 +87,24 @@ Font mono(float size){return Font(FontOptions("Consolas",size,Font::bold));}
 struct Look : LookAndFeel_V4 {
     Palette palette;
     void refresh(){setColour(Label::textColourId,palette.ink());setColour(TextEditor::textColourId,palette.ink());setColour(TextEditor::backgroundColourId,palette.surface());setColour(ComboBox::backgroundColourId,palette.surface());setColour(ComboBox::textColourId,palette.ink());setColour(Slider::textBoxTextColourId,palette.ink());}
+    void drawComboBox(Graphics& g,int w,int h,bool down,int x,int y,int bw,int bh,ComboBox& b)override{
+        if(b.getComponentID()!="selector"){LookAndFeel_V4::drawComboBox(g,w,h,down,x,y,bw,bh,b);return;}
+        Rectangle<float> r(1,1,float(w-2),float(h-5));g.setColour(palette.dark?Colours::black:palette.ink());g.fillRoundedRectangle(r.translated(0,3),7);
+        g.setColour(palette.surface());g.fillRoundedRectangle(r,7);g.setColour(palette.ink());g.drawRoundedRectangle(r,7,2);
+        float ax=float(w-18),ay=r.getCentreY();g.drawLine(ax-5,ay-2,ax,ay+3,2);g.drawLine(ax,ay+3,ax+5,ay-2,2);
+    }
+    void positionComboBoxText(ComboBox& b,Label& l)override{
+        if(b.getComponentID()!="selector"){LookAndFeel_V4::positionComboBoxText(b,l);return;}
+        l.setBounds(9,0,b.getWidth()-39,b.getHeight()-3);l.setFont(mono(15));
+    }
     void drawLinearSlider(Graphics& g,int x,int y,int w,int h,float pos,float,float,Slider::SliderStyle,Slider& slider)override{
         const auto mid=float(y+h/2);
+        if(slider.getComponentID()=="sensitivity"){
+            g.setColour(palette.ink().withAlpha(.16f));g.fillRoundedRectangle(float(x),mid-3.5f,float(w),7,3.5f);
+            g.setColour(rgb(0xff4d4d));g.fillRoundedRectangle(float(x),mid-3.5f,std::max(0.f,pos-x),7,3.5f);
+            g.setColour(palette.surface());g.fillRoundedRectangle(pos-9,mid-11.5f,18,23,4);
+            g.setColour(palette.ink());g.drawRoundedRectangle(pos-8,mid-10.5f,16,21,3,2);return;
+        }
         g.setColour(palette.ink().withAlpha(.16f));g.fillRoundedRectangle(float(x),mid-3,float(w),6,3);
         if(slider.getMinimum()==0){g.setColour(rgb(0xff4d4d));g.fillRoundedRectangle(float(x),mid-3,std::max(0.f,pos-x),6,3);}
         g.setColour(palette.surface());g.fillRoundedRectangle(pos-5,mid-8,10,16,2);
@@ -183,14 +199,27 @@ public:
     }
     std::vector<float> capture;
     std::atomic<float> peak{0},outputPeak{0};
-    int monitorTune=-1;std::unique_ptr<Tuner> live;
+    std::array<std::unique_ptr<Tuner>,128> effects;
+    void inputEffect(int i,bool enabled,int root,int mode,double amount){
+        const ScopedLock g(lock);
+        auto& fx=effects.at(size_t(i));
+        if(!enabled){fx.reset();return;}
+        if(!fx)fx=std::make_unique<Tuner>(deviceRate);
+        fx->set(root,mode,amount);
+    }
+    void resetInput(int i){
+        auto& t=session.tracks.at(size_t(i));inputEffect(i,t.monitor&&t.tuned,t.tuneRoot,t.tuneScale,t.tuneStrength);
+    }
+    void resetInputs(){
+        effects={};for(int i=0;i<int(session.tracks.size());i++)resetInput(i);
+    }
 
     Engine()=default;
     ~Engine()override{devices.removeAudioCallback(this);}
     String initialise(){auto err=devices.initialiseWithDefaultDevices(1,2);if(err.isNotEmpty())err=devices.initialiseWithDefaultDevices(0,2);devices.addAudioCallback(this);return err;}
     size_t length() const {size_t n=0;for(auto& t:session.tracks)n=std::max(n,t.audio.size());return n;}
     double duration() const{return std::max(16.,double(length())/rate);}
-    void audioDeviceAboutToStart(AudioIODevice* d)override{const ScopedLock guard(lock);deviceRate=d->getCurrentSampleRate();synthEngine.sr=drumEngine.sr=deviceRate;live=std::make_unique<Tuner>(deviceRate);if(monitorTune>=0&&monitorTune<int(session.tracks.size())){auto& t=session.tracks[size_t(monitorTune)];live->set(t.tuneRoot,t.tuneScale,t.tuneStrength);}}
+    void audioDeviceAboutToStart(AudioIODevice* d)override{const ScopedLock guard(lock);deviceRate=d->getCurrentSampleRate();synthEngine.sr=drumEngine.sr=deviceRate;resetInputs();}
     void audioDeviceStopped()override{const ScopedLock guard(lock);playing=false;if(recording)full=true;}
     void audioDeviceIOCallbackWithContext(const float* const* in,int ni,float* const* out,int no,int frames,const AudioIODeviceCallbackContext&)override{
         for(int c=2;c<no;++c)if(out[c])FloatVectorOperations::clear(out[c],frames);
@@ -204,11 +233,11 @@ public:
             float input=ni>0&&in&&in[0]?in[0][i]:0;maxPeak=std::max(maxPeak,std::abs(input));
             if(recording&&instrumentCapture&&pos>=rate*300)full=true;
             if(recording&&!instrumentCapture&&!full){if(ni<=0||!in||!in[0])full=true;else if(written<capture.size())capture[written++]=input;else full=true;}
-            float l=0,r=0;float wetInput=monitorTune>=0&&live?live->process(input):input;
+            float l=0,r=0;
             for(size_t j=0;j<count;++j){
                 auto& t=session.tracks[j]; if(t.mute||(solo&&!t.solo))continue;
                 float s=playing&&(!recording||int(j)!=recordTrack)?scratch::sample(t.tuned&&!t.wet.empty()?t.wet:t.audio,pos):0;
-                if(t.monitor&&t.kind==0)s+=(int(j)==monitorTune?wetInput:input)*.65f;
+                if(t.monitor&&t.kind==0)s+=(effects[j]?effects[j]->process(input):input)*.65f;
                 s*=t.volume;l+=s*gains[j].first;r+=s*gains[j].second;
             }
             for(auto& voice:synthEngine.voices)if(voice.gate&&voice.key>=0&&countdown[voice.key]>0&&--countdown[voice.key]==0)synthEngine.off(voice.key);
@@ -242,7 +271,11 @@ public:
         {const ScopedLock g(lock);if(!recording)return;recording=false;playing=false;pos=0;index=recordTrack;sr=recordRate;capture.swap(recorded);recorded.resize(written);}
         if(recorded.empty())return;
         auto mono=resample(recorded,sr);
-        const ScopedLock g(lock);if(index>=0&&index<int(session.tracks.size())){auto& t=session.tracks[size_t(index)];t.audio=std::move(mono);t.wet.clear();t.tuned=false;}
+        if(index>=0&&index<int(session.tracks.size())){
+            auto& t=session.tracks[size_t(index)];Track take;take.audio=std::move(mono);
+            take.tuned=t.tuned;take.tuneRoot=t.tuneRoot;take.tuneScale=t.tuneScale;take.tuneStrength=t.tuneStrength;
+            applyTuning(take);const ScopedLock guard(lock);t.audio.swap(take.audio);t.wet.swap(take.wet);
+        }
     }
 };
 var encodeRoll(const Track& t,int bpm,int beats){
@@ -402,36 +435,108 @@ class MainView : public Component,private Timer,public FileDragAndDropTarget {
     void showEditor(int i){if(!editingAllowed())return;editor=editor==i&&!panel?-1:i;panel=false;activeNote=-1;resized();repaint();}
     void instrument(int kind){if(!editingAllowed())return;int i=engine.armed;if(i>=0&&engine.session.tracks[size_t(i)].kind==kind){editor=editor==i&&panel?-1:i;panel=editor>=0;activeNote=-1;resized();repaint();}else addTrack(kind);}
     void rerender(int i){if(i<0||i>=int(engine.session.tracks.size()))return;auto& t=engine.session.tracks[size_t(i)];engine.configure(t);auto audio=scratch::render(t.notes,t.kind==2,t.patch,t.kit);{const ScopedLock g(engine.lock);t.audio=std::move(audio);}repaint();for(auto& row:rows)row->repaint();}
-    void tuningMenu(){
-        if(!editingAllowed())return;int i=engine.armed;if(i<0||engine.session.tracks[size_t(i)].kind!=0){msg("Arm an audio track to use Auto Tune.");return;}
-        auto& t=engine.session.tracks[size_t(i)];PopupMenu menu,roots,scales,strength;
-        StringArray names{"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
-        for(int j=0;j<12;++j)roots.addItem(100+j,names[j],true,t.tuneRoot==j);
-        for(int j=0;j<6;++j)scales.addItem(200+j,scaleNames[j],true,t.tuneScale==j);
-        for(int j:{25,50,75,85,100})strength.addItem(300+j,String(j)+"%",true,t.tuneStrength==j);
-        menu.addItem(1,"Correct recorded take",!t.audio.empty(),t.tuned);menu.addItem(2,"Correct monitored input",t.monitor,engine.monitorTune==i);menu.addSubMenu("Key",roots);menu.addSubMenu("Scale",scales);menu.addSubMenu("Sensitivity",strength);
-        menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&tune),[safe=Component::SafePointer<MainView>(this),i](int id){
-            if(!safe||!id||!safe->editingAllowed()||i>=int(safe->engine.session.tracks.size()))return;
-            safe->checkpoint();auto& engine=safe->engine;auto& track=engine.session.tracks[size_t(i)];
-            // Build the corrected take outside the callback lock, then swap atomically.
-            Track changed=track;
-            if(id==1)changed.tuned=!changed.tuned;
-            else if(id>=100&&id<112)changed.tuneRoot=id-100;
-            else if(id>=200&&id<206)changed.tuneScale=id-200;
-            else if(id>=325&&id<=400)changed.tuneStrength=id-300;
-            applyTuning(changed);
-            auto live=std::make_unique<Tuner>(engine.deviceRate);live->set(changed.tuneRoot,changed.tuneScale,changed.tuneStrength);
-            {const ScopedLock guard(engine.lock);track.tuned=changed.tuned;track.tuneRoot=changed.tuneRoot;track.tuneScale=changed.tuneScale;track.tuneStrength=changed.tuneStrength;track.wet.swap(changed.wet);
-            if(id==2)engine.monitorTune=engine.monitorTune==i?-1:i;if(engine.monitorTune==i)engine.live=std::move(live);}
-            safe->msg("Auto Tune: "+track.name+" / "+String(scaleNames[track.tuneScale]));
-        });
+    bool canTune() const {
+        for(auto& t:engine.session.tracks)if(!t.kind&&(t.monitor||(!engine.recording&&!t.audio.empty())))return true;
+        return false;
     }
+    class TunePanel final:public Component {
+        MainView& view;
+        int idx=-1;
+        Rectangle<int> card;
+        Track& track(){return view.engine.session.tracks[size_t(idx)];}
+        void restore(){if(idx>=0)view.engine.resetInput(idx);}
+        void update(){
+            auto& t=track();auto& e=view.engine;
+            preview.setButtonText(preview.getToggleState()?"PREVIEW ON":"PREVIEW OFF");
+            bypass.setEnabled(t.tuned||preview.getToggleState());
+            if(t.monitor)e.inputEffect(idx,preview.getToggleState(),root.getSelectedItemIndex(),mode.getSelectedItemIndex(),strength.getValue());
+            repaint();
+        }
+        void select(){
+            restore();idx=target.getSelectedId()-1;
+            auto& t=track();
+            root.setSelectedItemIndex(t.tuned?t.tuneRoot:0,dontSendNotification);
+            mode.setSelectedItemIndex(t.tuned?t.tuneScale:0,dontSendNotification);
+            strength.setValue(t.tuned?t.tuneStrength:85,dontSendNotification);
+            preview.setVisible(t.monitor);preview.setToggleState(t.monitor&&t.tuned,dontSendNotification);
+            resized();update();
+        }
+        void close(int action){
+            if(action>=0){
+                auto& e=view.engine;auto& t=track();
+                if(!e.recording)view.checkpoint();
+                Track change;change.tuned=action==1;change.tuneRoot=root.getSelectedItemIndex();
+                change.tuneScale=mode.getSelectedItemIndex();change.tuneStrength=strength.getValue();
+                if(!e.recording||e.recordTrack!=idx){change.audio=t.audio;applyTuning(change);}
+                const ScopedLock guard(e.lock);
+                t.tuned=change.tuned;t.tuneRoot=change.tuneRoot;t.tuneScale=change.tuneScale;
+                t.tuneStrength=change.tuneStrength;t.wet.swap(change.wet);
+            }
+            restore();idx=-1;setVisible(false);view.grabKeyboardFocus();view.repaint();
+        }
+    public:
+        ComboBox target,root,mode;
+        Slider strength;
+        TextButton preview,bypass{"BYPASS"},cancel{"CANCEL"},apply{"APPLY"};
+        explicit TunePanel(MainView& v):view(v){
+            setWantsKeyboardFocus(true);setFocusContainerType(FocusContainerType::keyboardFocusContainer);
+            for(auto* b:{&preview,&bypass,&cancel,&apply})addAndMakeVisible(b);
+            for(auto* box:{&target,&root,&mode}){addAndMakeVisible(box);box->setComponentID("selector");}
+            root.addItemList(StringArray{"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"},1);
+            for(int i=0;i<6;i++)mode.addItem(String(scaleNames[i]).toUpperCase(),i+1);
+            strength.setSliderStyle(Slider::LinearHorizontal);strength.setTextBoxStyle(Slider::NoTextBox,false,0,0);
+            strength.setRange(0,100,1);strength.setComponentID("sensitivity");addAndMakeVisible(strength);
+            preview.setClickingTogglesState(true);apply.setComponentID("blue");
+            preview.onClick=strength.onValueChange=mode.onChange=root.onChange=[this]{if(idx>=0)update();};
+            target.onChange=[this]{if(isVisible()&&target.getSelectedId()>0)select();};
+            cancel.onClick=[this]{close(-1);};apply.onClick=[this]{close(1);};bypass.onClick=[this]{close(0);};
+        }
+        void show(){
+            auto& e=view.engine;auto p=view.look.palette;
+            target.clear(dontSendNotification);int first=0;
+            for(bool live:{true,false})for(int i=0;i<int(e.session.tracks.size());++i){
+                auto& t=e.session.tracks[size_t(i)];
+                if(t.kind||t.monitor!=live||(!live&&(e.recording||t.audio.empty())))continue;
+                target.addItem((live?String::fromUTF8("MONITOR · "):String())+String(i+1).paddedLeft('0',2)+"  "+t.name.toUpperCase(),i+1);
+                if(!first||e.armed==i)first=i+1;
+            }
+            if(!first)return;
+            for(auto* b:{&cancel,&preview})b->setColour(TextButton::buttonColourId,p.surface());
+            bypass.setColour(TextButton::buttonColourId,p.track(3));apply.setColour(TextButton::buttonColourId,rgb(0x2563eb));
+            target.setSelectedId(first,dontSendNotification);setVisible(true);toFront(true);select();
+        }
+        bool keyPressed(const KeyPress& k)override{if(k==KeyPress::escapeKey)close(-1);return true;}
+        void resized()override{
+            if(idx<0)return;
+            card=getLocalBounds().withSizeKeepingCentre(476,track().monitor?342:310);
+            int x=card.getX()+26,y=card.getY()+26;
+            preview.setBounds(x+312,y,112,34);target.setBounds(x+64,y+54,360,39);
+            root.setBounds(x+42,y+110,86,39);mode.setBounds(x+196,y+110,228,39);
+            strength.setBounds(x+108,y+166,258,32);
+            int bottom=card.getBottom()-68;
+            bypass.setBounds(x,bottom,100,46);cancel.setBounds(x+202,bottom,96,46);apply.setBounds(x+312,bottom,112,49);
+        }
+        void paint(Graphics& g)override{
+            if(idx<0)return;
+            auto p=view.look.palette;g.fillAll(Colours::black.withAlpha(.36f));
+            g.setColour(Colours::black);g.fillRoundedRectangle(card.translated(0,6).toFloat(),17);
+            g.setColour(p.deck());g.fillRoundedRectangle(card.toFloat(),17);g.setColour(p.ink());g.drawRoundedRectangle(card.toFloat(),17,3);
+            int x=card.getX()+26,y=card.getY()+26;
+            g.setFont(mono(21));g.drawText("AUTO TUNE",x,y,240,34,Justification::centredLeft);
+            g.setFont(mono(15));g.drawText("TRACK",x,y+54,60,36,Justification::centredLeft);
+            g.drawText("KEY",x,y+110,40,36,Justification::centredLeft);g.drawText("MODE",x+148,y+110,48,36,Justification::centredLeft);
+            g.drawText("SENSITIVITY",x,y+166,108,32,Justification::centredLeft);
+            g.drawText(String(int(strength.getValue()))+"%",x+380,y+166,44,32,Justification::centredRight);
+            if(track().monitor){g.setFont(mono(13));g.drawText(String::fromUTF8("MONITOR + PLAYBACK · ORIGINAL AUDIO KEPT"),x,y+214,424,18,Justification::centredLeft);}
+        }
+    } tuning{*this};
+    void tuningMenu(){if(canTune())tuning.show();}
     void quantizeAll(bool restore){if(editor<0||!editingAllowed())return;checkpoint();auto& t=engine.session.tracks[size_t(editor)];for(auto& n:t.notes)scratch::quantize(n,restore?-1:gridBox.getSelectedId()-1,engine.session.bpm);rerender(editor);}
     void pick(String title,String filter,int flags,std::function<void(File)> done,File start={}){
         chooser=std::make_unique<FileChooser>(title,start,filter);chooser->launchAsync(flags,[safe=Component::SafePointer<MainView>(this),done=std::move(done)](const FileChooser& c){if(safe&&c.getResult()!=File{})done(c.getResult());});
     }
     void saveProject(bool as=false){if(!editingAllowed())return;auto commit=[this](File f){f=f.withFileExtension("scratch");engine.session.name=project.getText();if(saveArchive(f,engine.session)){current=f;msg("Saved "+f.getFileName());}else msg("Could not save project");};if(!as&&current!=File{})commit(current);else pick("Save project","*.scratch",FileBrowserComponent::saveMode|FileBrowserComponent::canSelectFiles|FileBrowserComponent::warnAboutOverwriting,commit,File::getSpecialLocation(File::userDocumentsDirectory).getChildFile(project.getText()+".scratch"));}
-    void openProject(File f){if(!editingAllowed())return;Session s;if(!loadArchive(f,s)){msg("Invalid or unsupported Scratch project");return;}checkpoint();{const ScopedLock g(engine.lock);engine.playing=false;engine.pos=0;engine.session=std::move(s);engine.monitorTune=-1;engine.armed=engine.session.tracks.empty()?-1:0;}editor=-1;current=f;sync();rebuild();msg("Opened "+f.getFileName());}
+    void openProject(File f){if(!editingAllowed())return;Session s;if(!loadArchive(f,s)){msg("Invalid or unsupported Scratch project");return;}checkpoint();{const ScopedLock g(engine.lock);engine.playing=false;engine.pos=0;engine.session=std::move(s);engine.resetInputs();engine.armed=engine.session.tracks.empty()?-1:0;}editor=-1;current=f;sync();rebuild();msg("Opened "+f.getFileName());}
     void loadAudio(File f){
         if(!editingAllowed())return;if(f.hasFileExtension("scratch")){openProject(f);return;}if(engine.session.tracks.size()>=128)return;
         std::unique_ptr<AudioFormatReader> reader(formats.createReaderFor(f));if(!reader||reader->lengthInSamples<=0||reader->sampleRate<=0||reader->lengthInSamples/reader->sampleRate>900||reader->lengthInSamples>100000000){msg("Unsupported audio (max 15 minutes)");return;}
@@ -485,7 +590,7 @@ class MainView : public Component,private Timer,public FileDragAndDropTarget {
             arm.setComponentID("arm");edit.setComponentID("roll");name.setFont(mono(16));auto& t=track();name.setText(t.name,dontSendNotification);name.setEditable(true);addAndMakeVisible(name);name.onTextChange=[this]{if(!owner.editingAllowed())return;const ScopedLock g(owner.engine.lock);track().name=name.getText();};
             auto bind=[&](TextButton& b,bool toggle,std::function<void()> cb){addAndMakeVisible(b);b.setWantsKeyboardFocus(false);b.setClickingTogglesState(toggle);b.setColour(TextButton::buttonColourId,owner.look.palette.surface());b.onClick=std::move(cb);};
             bind(arm,false,[this]{owner.armTrack(owner.engine.armed==index?-1:index);});
-            bind(monitor,true,[this]{const ScopedLock g(owner.engine.lock);track().monitor=monitor.getToggleState();});
+            bind(monitor,true,[this]{const ScopedLock g(owner.engine.lock);track().monitor=monitor.getToggleState();owner.engine.resetInput(index);});
             bind(mute,true,[this]{const ScopedLock g(owner.engine.lock);track().mute=mute.getToggleState();});
             bind(solo,true,[this]{const ScopedLock g(owner.engine.lock);track().solo=solo.getToggleState();});
             bind(edit,false,[this]{owner.showEditor(index);});
@@ -518,9 +623,9 @@ class MainView : public Component,private Timer,public FileDragAndDropTarget {
         }
         void mouseDown(const MouseEvent& e)override{if(waveform.contains(e.getPosition())&&!owner.engine.recording){const ScopedLock g(owner.engine.lock);owner.engine.pos=std::clamp(double(e.x-waveform.getX())/std::max(1,waveform.getWidth()),0.,1.)*owner.engine.duration()*rate;}}
     };
-    void removeTrack(int i){if(!editingAllowed()||i<0||i>=int(engine.session.tracks.size()))return;checkpoint();{const ScopedLock g(engine.lock);engine.monitorTune=-1;engine.session.tracks.erase(engine.session.tracks.begin()+i);engine.armed=engine.session.tracks.empty()?-1:std::min(i,int(engine.session.tracks.size()-1));}editor=-1;rebuild();}
+    void removeTrack(int i){if(!editingAllowed()||i<0||i>=int(engine.session.tracks.size()))return;checkpoint();{const ScopedLock g(engine.lock);engine.session.tracks.erase(engine.session.tracks.begin()+i);engine.resetInputs();engine.armed=engine.session.tracks.empty()?-1:std::min(i,int(engine.session.tracks.size()-1));}editor=-1;rebuild();}
     void rebuild(){rows.clear();for(int i=0;i<int(engine.session.tracks.size());++i){auto row=std::make_unique<Lane>(*this,i);laneList.addAndMakeVisible(*row);rows.push_back(std::move(row));}resized();repaint();}
-    void undoChange(){if(!editingAllowed()||!previous)return;{const ScopedLock g(engine.lock);engine.playing=false;engine.pos=0;std::swap(engine.session,*previous);engine.monitorTune=-1;engine.armed=engine.session.tracks.empty()?-1:0;}editor=-1;sync();rebuild();msg("Undo / redo");}
+    void undoChange(){if(!editingAllowed()||!previous)return;{const ScopedLock g(engine.lock);engine.playing=false;engine.pos=0;std::swap(engine.session,*previous);engine.resetInputs();engine.armed=engine.session.tracks.empty()?-1:0;}editor=-1;sync();rebuild();msg("Undo / redo");}
     Rectangle<int> gridRect()const{return editBounds.reduced(12).withTrimmedTop(38).withTrimmedLeft(77);}
     int rollRows()const{return editor>=0&&engine.session.tracks[size_t(editor)].kind==2?8:24;}
     double rollDuration()const{return std::max(60./engine.session.bpm*engine.session.beats*2,engine.duration());}
@@ -561,8 +666,8 @@ class MainView : public Component,private Timer,public FileDragAndDropTarget {
         int top=editBounds.getY();
         if(k>=47)return {getWidth()-(k==47?229:176),top+23};
         if(k>=23)return {141+36*((k-23)%3),pad((k-23)/3,-1).getCentreY()};
-        const int xs[]={111,161,299,349,399,460,510,560,698,748,798,49,99,149,199,271,321,371,421,493,543,593,643};
-        return {xs[k],top+(k<15?105:194)};
+        const int xs[]={111,161,299,349,399,469,519,569,698,748,798,49,99,149,199,271,321,371,421,493,543,593,643};
+        return {xs[k],top+(k<11?105:194)};
     }
     int waveX(int n)const{return n==0?26:n==1?214:613;}
     Rectangle<int> waveBox(int n,int i)const{return {waveX(n)+30*(i%2),editBounds.getY()+87+26*(i/2),24,21};}
@@ -630,10 +735,10 @@ class MainView : public Component,private Timer,public FileDragAndDropTarget {
             g.drawText("TIME",w-500,y,45,24,Justification::centred);
             for(int j=0;j<2;++j)cap({w-448+j*40,y,32,22},String(4-j)+"/4",engine.session.beats==4-j?rgb(0x4ade80):p.surface());
             g.setFont(mono(15));g.drawText(String(engine.session.bpm)+" BPM",w-367,top+10,100,20,Justification::centredRight);
-            g.setFont(mono(10));g.drawText(String(engine.session.beats)+"/4  FROM THE TOP BAR",w-380,top+31,115,14,Justification::centredRight);
+            g.setFont(mono(9));g.drawText(String(engine.session.beats)+"/4 FROM THE TOP BAR",w-370,top+31,110,14,Justification::centredRight);
             drawDial(g,t,47,"SWING");drawDial(g,t,48,"VOLUME");
             cap({w-142,y,88,23},"CLEAR ALL",t.notes.empty()?p.deck():rgb(p.dark?0x5a2d2b:0xffd0cc));
-            g.setFont(mono(10));g.drawText("TUNE    DECAY   LEVEL",125,top+58,108,16,Justification::centredLeft);
+            g.setFont(mono(10));for(int i=0;i<3;i++)g.drawText(i==0?"TUNE":i==1?"DECAY":"LEVEL",123+i*36,top+58,36,16,Justification::centred);
             for(int j=0;j<engine.session.beats;j++)g.drawText(String(j+1),pad(0,j*4).getX(),top+58,30,16,Justification::centredLeft);
             const char* labels[]={"A  KICK","S  SNARE","D  CLAP","F  HAT","G  OPEN HAT","H  TOM LOW","J  TOM HIGH","K  CRASH"};
             for(int j=0;j<8;++j){
@@ -761,7 +866,7 @@ public:
         addAndMakeVisible(wave);wave.addItemList({"SINE","SAW","SQUARE","TRIANGLE"},1);wave.setSelectedId(1);wave.onChange=[this]{if(editor>=0&&engine.session.tracks[size_t(editor)].kind==1){checkpoint();auto& track=engine.session.tracks[size_t(editor)];track.patch.waves[0]=track.wave=wave.getSelectedId()-1;rerender(editor);}};
         addAndMakeVisible(viewport);viewport.setViewedComponent(&laneList,false);viewport.setScrollBarsShown(true,false);
         for(Component* item:std::array<Component*,8>{&settings,&theme,&import,&open,&undo,&click,&bpm,&metre})item->setVisible(false);
-        addChildComponent(choice);laneList.addAndMakeVisible(add);sync();colours();setSize(1028,780);if(testing)return;auto err=engine.initialise();msg(err.isEmpty()?"made by howldev":err);startTimerHz(20);
+        addChildComponent(choice);addChildComponent(tuning);laneList.addAndMakeVisible(add);sync();colours();setSize(1028,780);if(testing)return;auto err=engine.initialise();msg(err.isEmpty()?"made by howldev":err);startTimerHz(20);
     }
     bool clickChecks(const File& dir){
         auto log=dir.getChildFile("checks.txt");
@@ -792,6 +897,12 @@ public:
         if(!test(!choice.isVisible(),"Escape dismisses sheet"))return false;
         press(add);tap(cx-144,cy+24);
         if(!test(rows.size()==1&&engine.armed==0&&panel&&editor==0&&engine.session.tracks[0].kind==1,"synth tile opens armed synth"))return false;
+        bool separated=true;
+        for(int i=0;i<23;i++){
+            for(int j=0;j<i;j++)separated &= dialCentre(i).getDistanceFrom(dialCentre(j))>=38;
+            if(i>=11&&i<15)separated &= Rectangle<int>(16,editBounds.getY()+152,214,81).contains(dialCentre(i));
+        }
+        if(!test(separated,"filter dials in filter tile and no overlapping dials"))return false;
         if(!test(snap("synth"),"synth panel screenshot"))return false;
         for(int n=0;n<4;++n){tap(110+58*n,editBounds.getY()+24);if(!test(engine.session.tracks[0].patch.preset==n,String(presetNames[n])+" patch"))return false;}
         tap(108,editBounds.getY()+23);
@@ -842,7 +953,16 @@ public:
         if(!test(rows.size()==4&&!choice.isVisible()&&engine.session.tracks.back().audio.size()==48000,"confirm audio import"))return false;
         timerCallback();
         current=dir.getChildFile("clicked.scratch");press(save);Session restored;if(!test(loadArchive(current,restored)&&restored.tracks.size()==4&&restored.tracks[0].patch.v==engine.session.tracks[0].patch.v,"save and reopen patch"))return false;
-        for(auto* key:{&tempo,&gear,&exportBtn,&tune}){
+        auto& vocal=engine.session.tracks.back();auto dry=vocal.audio;
+        press(tune);if(!test(tuning.isVisible()&&snap("tune"),"open recorded Auto Tune"))return false;
+        press(tuning.strength);press(tuning.apply);
+        if(!test(vocal.tuned&&vocal.tuneStrength>=49&&vocal.tuneStrength<=51&&vocal.wet.size()==dry.size()&&dry==vocal.audio,"apply preserves original"))return false;
+        vocal.monitor=true;engine.resetInput(3);press(tune);press(tuning.preview);
+        if(!test(!engine.effects[3]&&snap("monitor"),"preview off"))return false;
+        press(tuning.cancel);if(!test(engine.effects[3]!=nullptr&&vocal.tuned,"cancel restores monitor"))return false;
+        press(tune);press(tuning.bypass);if(!test(!vocal.tuned&&!engine.effects[3]&&vocal.wet.empty()&&vocal.audio==dry,"bypass restores dry"))return false;
+        vocal.monitor=false;
+        for(auto* key:{&tempo,&gear,&exportBtn}){
             press(*key);if(!test(PopupMenu::dismissAllActiveMenus(),"open and dismiss "+key->getButtonText()))return false;
         }
         press(rec);if(!test(!engine.recording&&status.getText().contains("audio settings"),"record without device reports error"))return false;
@@ -857,14 +977,14 @@ public:
         const float* in[]={input};float* out[]={left,right};
         auto process=[&](int count){engine.audioDeviceIOCallbackWithContext(in,1,out,2,count,AudioIODeviceCallbackContext{});};
         for(int sr:{44100,48000,96000}){
-            engine.deviceRate=sr;t.monitor=true;engine.live=std::make_unique<Tuner>(sr);engine.monitorTune=0;engine.live->set(0,0,85);
+            engine.deviceRate=sr;t.monitor=true;engine.inputEffect(0,true,0,0,85);
             if(!check(engine.beginCapture(2),"arm "+String(sr)))return false;
             for(int i=0;i<sr;i+=256){for(int j=0;j<256;++j)input[j]=float(.5*std::sin(2*pi*445*(i+j)/sr));process(std::min(256,sr-i));}
             if(!check(engine.written==size_t(sr)&&engine.peak.load()>.4f&&FloatVectorOperations::findMaximum(left,128)>.1f,"continuous capture and monitored signal"))return false;
             engine.finish();if(!check(t.audio.size()==48000&&std::abs(t.audio[12000]-.5f)<.002f,"dry take at project sample rate"))return false;
             auto before=t.audio;engine.beginCapture(1);engine.finish();if(!check(before==t.audio,"empty capture preserves take"))return false;
         }
-        engine.deviceRate=48000;engine.monitorTune=-1;
+        engine.deviceRate=48000;engine.inputEffect(0,false,0,0,85);
         auto backup=t.audio;engine.beginCapture(1);engine.audioDeviceIOCallbackWithContext(nullptr,0,out,2,256,AudioIODeviceCallbackContext{});engine.finish();
         if(!check(engine.full&&t.audio==backup,"input disconnect preserves previous take"))return false;
         engine.full=false;t.monitor=false;t.pan=-1;engine.playing=true;engine.pos=0;process(256);
@@ -904,7 +1024,7 @@ public:
     }
     ~MainView()override{stopTimer();setLookAndFeel(nullptr);}
     void resized()override{
-        choice.setBounds(getLocalBounds());auto r=getLocalBounds();int w=getWidth();r.removeFromTop(164);
+        choice.setBounds(getLocalBounds());tuning.setBounds(getLocalBounds());auto r=getLocalBounds();int w=getWidth();r.removeFromTop(164);
         closeKey.setBounds(13,4,15,15);minKey.setBounds(34,4,15,15);maxKey.setBounds(55,4,15,15);gear.setBounds(w-33,0,26,25);
         project.setBounds(11,51,std::min(300,w-670),38);clock.setBounds(w-475,49,144,43);tempo.setBounds(w-327,53,83,36);
         save.setBounds(w-216,47,96,48);exportBtn.setBounds(w-110,47,96,48);
@@ -981,7 +1101,7 @@ public:
         }
     }
     void paintOverChildren(Graphics& g)override{
-        if(choice.isVisible())return;
+        if(tuning.isVisible()||choice.isVisible())return;
         double pos;{const ScopedLock lock(engine.lock);pos=engine.pos;}
         float x=195+float(std::min(1.,pos/rate/engine.duration())*(laneList.getWidth()-467));
         g.setColour(rgb(0xff4d4d));g.fillRect(x,126.f,2.f,float(std::max(0,std::min(viewport.getBottom(),164+add.getBottom()+20-viewport.getViewPositionY())-126)));
@@ -989,12 +1109,12 @@ public:
     }
     void timerCallback()override{
         double pos;bool playing,recording,full;{const ScopedLock g(engine.lock);pos=engine.pos/rate;playing=engine.playing;recording=engine.recording;full=engine.full;}
-        tune.setEnabled(engine.armed>=0&&engine.session.tracks[size_t(engine.armed)].kind==0&&!recording);
+        tune.setEnabled(canTune());
         save.setEnabled(!recording&&!rows.empty());exportBtn.setEnabled(!recording&&engine.length()>0);
         repaint();auto secs=int(pos);clock.setText(String::formatted("%02d:%02d.%d",secs/60,secs%60,int(pos*10)%10),dontSendNotification);play.setButtonText(playing&&!recording?"PAUSE":"PLAY");rec.setButtonText(recording?"STOP":"REC");if(recording&&full){stop();msg("Capture stopped at limit or device interruption");}for(auto& row:rows)row->repaint();if(editor>=0)repaint(editBounds);
     }
     bool isInterestedInFileDrag(const StringArray&)override{return true;}
-    void filesDropped(const StringArray& paths,int,int)override{if(choice.isVisible()||paths.isEmpty())return;if(paths.size()==1&&File(paths[0]).hasFileExtension("scratch"))openProject(File(paths[0]));else chooseTrack(paths);}
+    void filesDropped(const StringArray& paths,int,int)override{if(tuning.isVisible()||choice.isVisible()||paths.isEmpty())return;if(paths.size()==1&&File(paths[0]).hasFileExtension("scratch"))openProject(File(paths[0]));else chooseTrack(paths);}
     void releaseKeys(){engine.silenceKeys();downKeys.fill(0);mouseNote=-1;dial=-1;}
     void focusLost(FocusChangeType)override{releaseKeys();}
     bool keyStateChanged(bool down)override{
@@ -1002,6 +1122,7 @@ public:
         return false;
     }
     bool keyPressed(const KeyPress& k)override{
+        if(tuning.isVisible())return tuning.keyPressed(k);
         if(choice.isVisible())return choice.keyPressed(k);
         auto c=k.getTextCharacter();auto ctrl=k.getModifiers().isCommandDown()||k.getModifiers().isCtrlDown();
         if(ctrl){switch(std::tolower(k.getKeyCode()&127)){case 's':saveProject();return true;case 'o':open.triggerClick();return true;case 'e':exportAudio();return true;case 'z':undoChange();return true;}}
