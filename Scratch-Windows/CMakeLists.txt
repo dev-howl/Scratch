@@ -1,0 +1,22 @@
+cmake_minimum_required(VERSION 3.22)
+project(Scratch VERSION 0.1.0 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+include(CTest)
+add_executable(scratch_core_tests tests/CoreTests.cpp)
+target_include_directories(scratch_core_tests PRIVATE src)
+add_test(NAME scratch_core COMMAND scratch_core_tests)
+option(SCRATCH_BUILD_APP "Build desktop app" ON)
+if(SCRATCH_BUILD_APP)
+  include(FetchContent)
+  FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.6 GIT_SHALLOW TRUE)
+  FetchContent_MakeAvailable(JUCE)
+  juce_add_gui_app(Scratch PRODUCT_NAME "Scratch" COMPANY_NAME "Howl Dev"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/../Scratch-macOS/Scratch/Assets.xcassets/AppIcon.appiconset/icon_512x512.png"
+    MICROPHONE_PERMISSION_ENABLED TRUE MICROPHONE_PERMISSION_TEXT "Scratch records and monitors your microphone.")
+  target_sources(Scratch PRIVATE src/Main.cpp)
+  target_compile_definitions(Scratch PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_ASIO=0)
+  target_link_libraries(Scratch PRIVATE juce::juce_audio_utils juce::juce_audio_formats juce::juce_gui_extra
+    juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+  install(TARGETS Scratch RUNTIME DESTINATION . BUNDLE DESTINATION .)
+endif()
