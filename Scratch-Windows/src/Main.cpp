@@ -242,7 +242,7 @@ public:
     void audioDeviceIOCallbackWithContext(const float* const* in,int ni,float* const* out,int no,int frames,const AudioIODeviceCallbackContext&)override{
         for(int c=2;c<no;++c)if(out[c])FloatVectorOperations::clear(out[c],frames);
         const ScopedLock guard(lock);
-        float maxOut=0,maxPeak=0;bool solo=false;for(auto& t:session.tracks)solo|=t.solo&&!t.mute;
+        float maxOut=0,maxPeak=0;bool solo=false;for(auto& t:session.tracks)solo|=t.solo;
         const double step=rate/deviceRate; const auto end=length();
         std::array<std::pair<float,float>,128> gains{};
         auto count=std::min(session.tracks.size(),gains.size());
@@ -253,7 +253,7 @@ public:
             if(recording&&!instrumentCapture&&!full){if(ni<=0||!in||!in[0])full=true;else if(written<capture.size())capture[written++]=input;else full=true;}
             float l=0,r=0;
             for(size_t j=0;j<count;++j){
-                auto& t=session.tracks[j]; if(t.mute||(solo&&!t.solo))continue;
+                auto& t=session.tracks[j]; if(solo?!t.solo:t.mute)continue;
                 float s=playing&&(!recording||int(j)!=recordTrack)?scratch::sample(t.tuned&&!t.wet.empty()?t.wet:t.audio,pos):0;
                 if(t.monitor&&t.kind==0)s+=(effects[j]?effects[j]->process(input):input)*.65f;
                 s*=t.volume;l+=s*gains[j].first;r+=s*gains[j].second;
@@ -313,7 +313,7 @@ var encodeRoll(const Track& t,int bpm,int beats){
     if(t.kind==2){
         auto kit=object(),pattern=object();Array<var> voices,cells;
         for(int i=0;i<8;++i){auto voice=object();auto settings=t.kit.voices[i];put(voice,"tune",settings.tune);put(voice,"decay",settings.decay);put(voice,"level",settings.level);voices.add(voice);Array<var> row;for(int j=0;j<16;++j)row.add(t.pattern[i][j]);cells.add(var(row));}
-        put(pattern,"cells",cells);put(kit,"name",get(t.roll,"kit").getProperty("name","CLEAR"));put(kit,"voices",voices);put(kit,"pattern",pattern);put(kit,"swing",t.kit.swing);put(kit,"volume",t.kit.volume);put(kit,"suggestedBPM",bpm);put(kit,"beatsPerBar",beats);put(r,"kit",kit);
+        put(pattern,"cells",cells);put(kit,"name",get(t.roll,"kit").getProperty("name","CLEAR"));put(kit,"voices",voices);put(kit,"pattern",pattern);put(kit,"swing",t.kit.swing);put(kit,"volume",t.kit.volume);put(kit,"suggestedBPM",get(t.roll,"kit").getProperty("suggestedBPM",bpm));put(kit,"beatsPerBar",get(t.roll,"kit").getProperty("beatsPerBar",beats));put(r,"kit",kit);
     }
     return r;
 }
@@ -1501,6 +1501,15 @@ public:
     bool verify(File dir){
         auto log=dir.getChildFile("checks.txt");
         auto check=[&](bool ok,const String& name){log.appendText((ok?"PASS ":"FAIL ")+name+"\n");return ok;};
+        auto mac=dir.getChildFile("mac.scratch");
+        if(mac.existsAsFile()){
+            Session reference;
+            if(!check(loadArchive(mac,reference)&&reference.tracks.size()==3&&reference.bpm==96&&reference.beats==3&&
+                reference.tracks[0].kind==1&&std::equal(reference.tracks[0].patch.v.begin(),reference.tracks[0].patch.v.end(),Patch::factory(1).v.begin(),[](double x,double y){return std::abs(x-y)<1.e-10;})&&
+                reference.tracks[1].kind==2&&reference.tracks[1].mute&&reference.tracks[2].tuned&&
+                reference.tracks[2].audio==std::vector<float>{0,.25f,.5f},"decode Mac synth, drums and tuned take"))return false;
+            if(!check(saveArchive(dir.getChildFile("windows.scratch"),reference),"return Mac project for Swift decoder"))return false;
+        }
         engine.session.tracks.emplace_back();engine.armed=0;
         auto& t=engine.session.tracks.front();
         float left[256]{},right[256]{},input[256]{};
@@ -1536,6 +1545,8 @@ public:
         auto& second=engine.session.tracks[1];second.audio.assign(48000,.25f);second.solo=true;second.pan=1;
         engine.playing=true;process(256);
         if(!check(std::abs(left[10])<1e-5f&&right[10]==.25f,"solo isolates second track"))return false;
+        second.mute=true;process(256);
+        if(!check(left[10]==0&&right[10]==.25f,"solo overrides mute during playback"))return false;
         engine.playing=false;engine.pos=0;engine.session.tracks.pop_back();
         auto projectFile=dir.getChildFile("test.scratch");Session copy;
         if(!check(saveArchive(projectFile,engine.session)&&loadArchive(projectFile,copy)&&copy.tracks.size()==1&&copy.tracks[0].audio==engine.session.tracks.front().audio,"project round trip"))return false;
