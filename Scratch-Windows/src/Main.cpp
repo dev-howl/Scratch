@@ -52,7 +52,8 @@ Patch decodePatch(const var& data){
     return p;
 }
 struct Track {
-    Patch patch;Kit kit;String soundName="LEAD";
+    Patch patch;Kit kit;
+    std::array<std::array<int,16>,8> pattern{};String soundName="LEAD";
     String id=Uuid().toDashedString(), name="AUDIO";
     int kind=0, colour=0,wave=0;
     float volume=1,pan=0;
@@ -167,6 +168,23 @@ public:
     size_t written=0;
     bool instrumentCapture=false;
     std::vector<Note> performance;
+    int liveDrums=-1;
+    std::atomic<int> currentStep{-1};
+    void drumTick(double increment){
+        if(liveDrums<0||liveDrums>=int(session.tracks.size())||!playing)return;
+        auto& t=session.tracks[size_t(liveDrums)];
+        double unit=rate*15./session.bpm;
+        int n=int(std::floor((pos+1.e-6)/unit));
+        double trigger=unit*(n+(n%2)*drumEngine.kit.swing/3.);
+        if(pos+1.e-6<trigger||pos-increment+1.e-6>=trigger)return;
+        int column=n%(session.beats*4);currentStep.store(column);
+        for(int row=0;row<8;row++){
+            int state=t.pattern[row][column];if(!state)continue;
+            double velocity=state==2?1.:.7;drumEngine.fire(row,velocity);
+            if(instrumentCapture&&recordTrack==liveDrums&&performance.size()<16384)
+                performance.push_back({row,pos/rate,.06,velocity});
+        }
+    }
     Synth synthEngine;Drums drumEngine;
     std::array<int,128> countdown{};
     void releaseKey(int key){
@@ -185,10 +203,10 @@ public:
     void hit(int key,int kind,int,bool hold=false){
         if(key<0||key>127)return;
         const ScopedLock g(lock);
-        if(kind==2)drumEngine.fire(key,.8);
+        if(kind==2)drumEngine.fire(key,.9);
         else{if(countdown[key])releaseKey(key);synthEngine.on(key,.8);countdown[key]=hold?-1:int(deviceRate*.36);}
         if(recording&&instrumentCapture&&session.tracks[size_t(recordTrack)].kind==kind&&performance.size()<16384)
-            performance.push_back({key,pos/rate,kind==2?.06:hold?0.:.36,.8});
+            performance.push_back({key,pos/rate,kind==2?.06:hold?0.:.36,kind==2?.9:.8});
     }
     void preview(int key,int kind,int wave){hit(key,kind,wave);}
     bool startInstrument(){
@@ -241,13 +259,22 @@ public:
                 s*=t.volume;l+=s*gains[j].first;r+=s*gains[j].second;
             }
             for(auto& voice:synthEngine.voices)if(voice.gate&&voice.key>=0&&countdown[voice.key]>0&&--countdown[voice.key]==0)synthEngine.off(voice.key);
+            drumTick(step);
             float instrument=(drumEngine.next()+synthEngine.next())*.70710678f;l+=instrument;r+=instrument;
-            if((playing||recording)&&session.hasTempo&&session.click){auto beat=60./session.bpm;double time=pos/rate;double phase=std::fmod(time,beat);if(phase<.035){float s=float(.18*std::sin(2*pi*((int(time/beat)%session.beats==0)?1400:900)*phase)*std::exp(-phase*125));l+=s;r+=s;}}
+            if((playing||recording)&&session.hasTempo&&session.click){
+                double beat=60./session.bpm,seconds=pos/rate;
+                int index=int(std::floor(seconds/beat+1.e-9));double phase=std::max(0.,seconds-index*beat);
+                if(phase<.04){
+                    double hz=index%session.beats==0?1600.:1100.;
+                    float tick=float((std::sin(2*pi*hz*phase)>=0?1.:-1.)*std::exp(-phase/.008)*.3);
+                    l+=tick;r+=tick;
+                }
+            }
             maxOut=std::max({maxOut,std::abs(l),std::abs(r)});
             if(no>0&&out[0])out[0][i]=std::clamp(no==1?(l+r)*.5f:l,-1.f,1.f);
             if(no>1&&out[1])out[1][i]=std::clamp(r,-1.f,1.f);
             if(playing||recording)pos+=step;
-            if(playing&&!recording&&pos>=end){pos=0;playing=false;}
+            if(playing&&!recording&&liveDrums<0&&pos>=end){pos=0;playing=false;}
         }
         peak.store(maxPeak);outputPeak.store(maxOut);
     }
@@ -285,7 +312,7 @@ var encodeRoll(const Track& t,int bpm,int beats){
     if(t.kind==1)put(r,"patch",patchJSON(t.patch,t.soundName));
     if(t.kind==2){
         auto kit=object(),pattern=object();Array<var> voices,cells;
-        for(int i=0;i<8;++i){auto voice=object();auto settings=t.kit.voices[i];put(voice,"tune",settings.tune);put(voice,"decay",settings.decay);put(voice,"level",settings.level);voices.add(voice);Array<var> row;for(int j=0;j<16;++j)row.add(0);cells.add(var(row));}
+        for(int i=0;i<8;++i){auto voice=object();auto settings=t.kit.voices[i];put(voice,"tune",settings.tune);put(voice,"decay",settings.decay);put(voice,"level",settings.level);voices.add(voice);Array<var> row;for(int j=0;j<16;++j)row.add(t.pattern[i][j]);cells.add(var(row));}
         put(pattern,"cells",cells);put(kit,"name",get(t.roll,"kit").getProperty("name","CLEAR"));put(kit,"voices",voices);put(kit,"pattern",pattern);put(kit,"swing",t.kit.swing);put(kit,"volume",t.kit.volume);put(kit,"suggestedBPM",bpm);put(kit,"beatsPerBar",beats);put(r,"kit",kit);
     }
     return r;
@@ -313,6 +340,8 @@ bool loadArchive(const File& file,Session& result){
         t.audio.resize(size_t(frames));if(frames&&f->read(t.audio.data(),int(frames*4))!=frames*4)return false;for(auto& a:t.audio)if(!std::isfinite(a))a=0;
         t.roll=get(v,"roll");if(t.roll.isObject()){t.kind=get(t.roll,"kit").isObject()?2:1;if(t.kind==1&&get(t.roll,"patch").isObject()){auto data=get(t.roll,"patch");t.patch=decodePatch(data);t.soundName=get(data,"name").toString();t.wave=t.patch.waves[0];}
         if(t.kind==2){auto kit=get(t.roll,"kit"),voices=get(kit,"voices");t.kit.swing=std::clamp(double(get(kit,"swing")),0.,1.);t.kit.volume=std::clamp(double(kit.getProperty("volume",.8)),0.,1.);
+            auto cells=get(get(kit,"pattern"),"cells");
+            for(int y=0;y<std::min(8,cells.size());++y)for(int x=0;x<std::min(16,cells[y].size());++x)t.pattern[y][x]=std::clamp(int(cells[y][x]),0,2);
             for(int j=0;j<std::min(8,voices.size());++j){auto v=voices[j];t.kit.voices[j]={std::clamp(double(get(v,"tune")),-12.,12.),std::clamp(double(get(v,"decay")),.4,2.5),std::clamp(double(get(v,"level")),0.,1.)};}}
         auto notes=get(t.roll,"notes");for(int j=0;j<notes.size();++j){auto n=notes[j];Note note{int(get(n,"key")),double(get(n,"start")),double(get(n,"length")),double(get(n,"velocity")),double(n.getProperty("unquantizedStart",-1.))};if(note.key>=0&&note.key<=(t.kind==2?7:127)&&std::isfinite(note.start)&&std::isfinite(note.length)&&note.start>=0&&note.length>0&&note.start<900)t.notes.push_back(note);}}
         auto tuning=get(v,"tuning");if(tuning.isObject()){t.tuned=true;t.tuneRoot=std::clamp(int(get(tuning,"root")),0,11);t.tuneStrength=std::clamp(double(get(tuning,"sensitivity")),0.,100.);for(int k=0;k<6;++k)if(get(tuning,"scale").toString()==scaleNames[k])t.tuneScale=k;applyTuning(t);}
@@ -348,7 +377,7 @@ class MainView : public Component,private Timer,public FileDragAndDropTarget {
     void stop(){
         bool hasTake;{const ScopedLock guard(engine.lock);hasTake=engine.instrumentCapture?!engine.performance.empty():engine.written>0;}
         engine.finish();msg(hasTake?"Take recorded":"No samples received. Previous take kept.");{const ScopedLock g(engine.lock);engine.playing=false;}rebuild();}
-    void togglePlay(){if(engine.recording){stop();return;}const ScopedLock g(engine.lock);if(engine.length()==0){msg("Add or record audio first.");return;}engine.playing=!engine.playing;}
+    void togglePlay(){if(engine.recording){stop();return;}const ScopedLock g(engine.lock);if(engine.length()==0&&engine.liveDrums<0){msg("Add or record audio first.");return;}engine.playing=!engine.playing;}
     void toggleRec(){if(engine.recording){stop();return;}if(engine.armed<0){addTrack(0);}if(engine.armed<0)return;checkpoint();if(!engine.begin())msg("Check audio settings and microphone permission. No take was recorded.");else msg("Recording • press R or Space to stop");}
     void addTrack(int kind){if(!editingAllowed())return;if(engine.session.tracks.size()>=128){msg("Track limit reached");return;}checkpoint();{const ScopedLock g(engine.lock);Track t;t.kind=kind;t.wave=t.patch.waves[0];t.name=kind==1?"SYNTH":kind==2?"DRUM":"AUDIO";t.colour=int(engine.session.tracks.size()%4);engine.session.tracks.push_back(std::move(t));engine.armed=int(engine.session.tracks.size())-1;editor=kind?engine.armed:-1;panel=kind!=0;activeNote=-1;}rebuild();viewport.setViewPosition(0,laneList.getHeight());}
     class TrackChoice final : public Component {
@@ -1014,11 +1043,7 @@ class MainView : public Component,private Timer,public FileDragAndDropTarget {
         return {area.getX()+white*w-(black(i)?w/3:0),area.getY(),black(i)?w*2/3:w,black(i)?area.getHeight()*2/3:area.getHeight()};
     }
     static bool black(int i){return (0x54a&(1<<(i%12)))!=0;}
-    int hitIndex(const Track& t,int row,int step)const{
-        auto unit=15./engine.session.bpm;
-        for(int i=0;i<int(t.notes.size());++i)if(t.notes[size_t(i)].key==row&&std::abs(t.notes[size_t(i)].start-step*unit)<unit*.45)return i;
-        return -1;
-    }
+    int hitIndex(const Track& t,int row,int step)const{return t.pattern[row][step]?step:-1;}
     int dial=-1,mouseNote=-1;
     double initialDial=0;
     std::array<int,256> downKeys{};
@@ -1049,7 +1074,7 @@ class MainView : public Component,private Timer,public FileDragAndDropTarget {
     }
     void changeDial(Track& t,double value){
         double& v=param(t,dial);double old=v;v=dial==0||dial==2?std::round(value):value;
-        if(dial==47){double unit=15./engine.session.bpm;for(auto& n:t.notes)if(roundToInt(n.start/unit)%2)n.start=std::max(0.,n.start+(v-old)*unit/3);}
+
         engine.configure(t);repaint(editBounds);
     }
     File soundFolder()const{return File::getSpecialLocation(File::userApplicationDataDirectory).getChildFile("Scratch").getChildFile("Sounds");}
@@ -1110,7 +1135,10 @@ class MainView : public Component,private Timer,public FileDragAndDropTarget {
             for(int j=0;j<8;++j){
                 cap(pad(j,-1),labels[j],p.surface());
                 for(int k=0;k<3;++k)drawDial(g,t,23+j*3+k,"");
-                for(int k=0;k<engine.session.beats*4;++k)cap(pad(j,k),"",hitIndex(t,j,k)>=0?rgb(0xff4d4d):p.surface());
+                for(int k=0;k<engine.session.beats*4;++k){
+                    static constexpr unsigned bars[]={0xff9f1c,0x2ec4b6,0x5e60ce,0xf4a261};auto r=pad(j,k);cap(r,"",hitIndex(t,j,k)>=0?rgb(bars[j%4]):p.surface());
+                    if(engine.playing&&engine.currentStep.load()==k){g.setColour(rgb(0xff4d4d));g.drawRoundedRectangle(r.toFloat(),5,3);}
+                }
             }
         }else{
             cap({16,y,62,24},"SYNTH",p.ink());
@@ -1158,7 +1186,7 @@ class MainView : public Component,private Timer,public FileDragAndDropTarget {
             if(dragging||!editingAllowed())return;
             if(x>=w-45){releaseKeys();panel=false;editor=-1;resized();repaint();return;}
             if(t.kind==2){
-                if(x>w-150&&!t.notes.empty()){checkpoint();t.notes.clear();rerender(editor);}
+                if(x>w-150){checkpoint();const ScopedLock guard(engine.lock);t.pattern={};repaint();}
                 else if(x>=w-448&&x<w-368){const ScopedLock lock(engine.lock);engine.session.beats=x<w-408?4:3;sync();repaint();}
             }else{
                 if(x>=87&&x<319){int i=(x-87)/58;checkpoint();releaseKeys();t.patch=Patch::factory(i);t.soundName=presetNames[i];t.wave=t.patch.waves[0];rerender(editor);}
@@ -1178,14 +1206,12 @@ class MainView : public Component,private Timer,public FileDragAndDropTarget {
         }
         for(int row=0;row<8;++row){
             if(pad(row,-1).contains(point)&&!dragging){engine.hit(row,2,0);return;}
-            if(engine.recording)continue;
             for(int k=0;k<engine.session.beats*4;++k)if(pad(row,k).contains(point)){
                 if(dragging&&(lastCell==row*16+k||paintMode<0))return;
-                int index=hitIndex(t,row,k);if(!dragging){checkpoint();paintMode=index<0?1:0;}
+                int index=hitIndex(t,row,k);if(!dragging){if(!engine.recording)checkpoint();paintMode=index<0?1:0;}
                 lastCell=row*16+k;
-                if(paintMode==1&&index<0){t.notes.push_back({row,(k+(k%2)*t.kit.swing/3)*15./engine.session.bpm,.06,.7});engine.preview(row,2,0);}
-                if(!paintMode&&index>=0)t.notes.erase(t.notes.begin()+index);
-                rerender(editor);return;
+                {const ScopedLock guard(engine.lock);t.pattern[row][k]=paintMode;}
+                repaint(editBounds);return;
             }
         }
     }
@@ -1276,12 +1302,12 @@ public:
         if(!test(rows.size()==2&&engine.armed==1&&panel&&editor==1&&engine.session.tracks[1].kind==2,"drum tile opens armed drum"))return false;
         if(!test(snap("drums"),"drums panel screenshot"))return false;
         auto cell=pad(0,0).getCentre();tap(cell.x,cell.y);
-        if(!test(engine.session.tracks[1].notes.size()==1,"set drum step"))return false;
-        tap(cell.x,cell.y);if(!test(engine.session.tracks[1].notes.empty(),"erase drum step"))return false;
+        if(!test(engine.session.tracks[1].pattern[0][0]==1&&engine.session.tracks[1].notes.empty(),"set step apart from recorded notes"))return false;
+        tap(cell.x,cell.y);if(!test(!engine.session.tracks[1].pattern[0][0],"erase drum step"))return false;
         auto drumPad=pad(1,-1).getCentre();tap(drumPad.x,drumPad.y);
         if(!test(engine.drumEngine.voices[1].age==0,"snare pad"))return false;
         tap(cell.x,cell.y);tap(getWidth()-107,editBounds.getY()+24);
-        if(!test(engine.session.tracks[1].notes.empty(),"clear pattern"))return false;
+        if(!test(!engine.session.tracks[1].pattern[0][0],"clear pattern"))return false;
         press(drumsBtn);if(!test(editor<0,"close drums"))return false;
         press(add);tap(cx+144,cy+24);
         if(!test(rows.size()==3&&engine.armed==2&&editor<0&&engine.session.tracks[2].kind==0,"audio tile arms audio"))return false;
@@ -1369,7 +1395,11 @@ public:
         if(!check(std::abs(left[0]-.195f)<.00001f,"inputs 1 and 2 mono mix"))return false;
         engine.audioDeviceIOCallbackWithContext(in,1,out,2,1,AudioIODeviceCallbackContext{});
         if(!check(std::abs(left[0]-.52f)<.00001f,"single input fallback"))return false;
-        engine.mixInputs=false;t.pan=0;
+        engine.mixInputs=false;t.pan=0;t.monitor=false;
+        engine.session.click=true;engine.session.hasTempo=true;engine.playing=engine.recording=true;engine.instrumentCapture=true;
+        process(256);if(!check(left[0]==.3f&&left[17]<0,"accented click with 1600 Hz square wave"))return false;
+        engine.pos=rate*.6;process(256);if(!check(left[17]>0,"1100 Hz regular click"))return false;
+        engine.session.click=engine.session.hasTempo=engine.playing=engine.recording=engine.instrumentCapture=false;engine.pos=0;
         for(int sr:{44100,48000,96000}){
             engine.deviceRate=sr;t.monitor=true;engine.inputEffect(0,true,0,0,85);
             if(!check(engine.beginCapture(2),"arm "+String(sr)))return false;
@@ -1410,6 +1440,16 @@ public:
         if(!check(hitIndex(drumTrack,2,0)>=0&&hitIndex(drumTrack,2,1)>=0,"paint drum steps"))return false;
         panelClick(pad(2,0).getCentre(),false);panelClick(pad(2,1).getCentre(),true);
         if(!check(hitIndex(drumTrack,2,0)<0&&hitIndex(drumTrack,2,1)<0,"erase drum steps"))return false;
+        if(!check(drumTrack.notes.size()==2,"paint and erase keep recorded hits"))return false;
+        drumTrack.pattern[0][0]=1;drumTrack.pattern[1][1]=2;drumTrack.pattern[2][15]=1;
+        drumTrack.kit.swing=.6;engine.configure(drumTrack);engine.session.beats=3;
+        if(!engine.startInstrument())return false;
+        for(int i=0;i<400;i++)process(256);
+        engine.finish();
+        if(!check(drumTrack.notes.size()==4&&drumTrack.notes[0].start==0&&std::abs(drumTrack.notes[1].start-.18)<1.e-6&&drumTrack.notes[1].velocity==1.&&std::abs(drumTrack.notes[2].start-1.8)<1.e-6,"3/4 loop records swing, accents and repeated downbeat"))return false;
+        Session patternCopy;auto savedPattern=dir.getChildFile("drums.scratch");
+        if(!check(saveArchive(savedPattern,engine.session)&&loadArchive(savedPattern,patternCopy)&&patternCopy.tracks[0].pattern==drumTrack.pattern,"all 16 pattern cells retained in 3/4"))return false;
+        engine.session.beats=4;
         engine.armed=-1;editor=-1;engine.session.name="SUNSHINE_DEMO_01";engine.session.bpm=100;engine.session.hasTempo=true;sync();setSize(1028,1010);rebuild();timerCallback();
         for(bool dark:{false,true}){look.palette.dark=dark;colours();auto img=createComponentSnapshot(getLocalBounds());auto stream=dir.getChildFile(dark?"dark.png":"light.png").createOutputStream();if(!check(stream&&PNGImageFormat().writeImageToStream(img,*stream),"render dashboard"))return false;}
         addTrack(1);if(!engine.startInstrument())return false;engine.hit(60,1,0);process(256);engine.finish();
@@ -1428,6 +1468,11 @@ public:
         for(auto* b:{&synthBtn,&drumsBtn,&tune,&rewind,&play,&rec}){
             int width=b==&rec?210:b==&play?180:b==&rewind?96:108;
             b->setBounds(x,transport.getY()+(b==&rec?38:57),width,b==&rec?84:65);x+=width+15;
+        }
+        {const ScopedLock guard(engine.lock);
+            int next=editor>=0&&panel&&engine.session.tracks[size_t(editor)].kind==2?editor:-1;
+            if(engine.liveDrums!=next)engine.currentStep.store(-1);
+            engine.liveDrums=next;
         }
         if(editor>=0)engine.configure(engine.session.tracks[size_t(editor)]);bool editing=editor>=0&&!panel;
         synthBtn.setToggleState(editor>=0&&panel&&engine.session.tracks[size_t(editor)].kind==1,dontSendNotification);
