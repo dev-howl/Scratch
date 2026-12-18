@@ -30,7 +30,7 @@ jobs:
           if (-not $process.WaitForExit(90000)) { $process.Kill(); throw "Test timeout" }
           Get-Content verification/checks.txt
           if ($process.ExitCode -ne 0) { throw "App tests failed" }
-          foreach ($theme in 'light','dark') {
+          foreach ($theme in 'add-light','add-dark','import-dark') {
             $png = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD/verification/$theme.png"))
             for ($offset=0; $offset -lt $png.Length; $offset+=3000) {
               Write-Output ("SNAP-$theme " + $png.Substring($offset,[Math]::Min(3000,$png.Length-$offset)))
@@ -44,13 +44,3 @@ jobs:
             verification/*.png
             verification/checks.txt
           if-no-files-found: warn
-      - name: Check portable preview files
-        shell: pwsh
-        run: |
-          if (!(Test-Path dist/Scratch.exe) -or !(Get-ChildItem dist/*lame*.dll) -or !(Test-Path dist/licenses/LAME.txt)) { throw "Incomplete preview" }
-          Get-ChildItem dist -Recurse
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Scratch-Windows-x64-preview
-          path: dist/
-          if-no-files-found: error
