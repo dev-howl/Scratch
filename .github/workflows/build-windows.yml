@@ -30,7 +30,7 @@ jobs:
           if (-not $process.WaitForExit(90000)) { $process.Kill(); throw "Test timeout" }
           Get-Content verification/checks.txt
           if ($process.ExitCode -ne 0) { throw "App tests failed" }
-          foreach ($theme in 'add-light','add-dark','import-dark') {
+          foreach ($theme in 'synth','drums','add-dark') {
             $png = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD/verification/$theme.png"))
             for ($offset=0; $offset -lt $png.Length; $offset+=3000) {
               Write-Output ("SNAP-$theme " + $png.Substring($offset,[Math]::Min(3000,$png.Length-$offset)))
